@@ -7,7 +7,7 @@
 -- Reversible: DROP TRIGGER trg_movements_block_update; DROP TRIGGER trg_movements_block_delete;
 -- Requiere respaldo previo (scripts/backup-database.ps1) y autorización.
 
-USE sirenis_locker_db;
+-- La base ya está seleccionada en la conexión (hPanel/phpMyAdmin o mysql -D).
 
 DROP TRIGGER IF EXISTS trg_movements_block_update;
 DROP TRIGGER IF EXISTS trg_movements_block_delete;

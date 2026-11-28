@@ -1,7 +1,6 @@
 -- Lockers Hotel · MySQL 8 / MariaDB 10.4+
--- Crea un esquema propio sin borrar otros datos.
-CREATE DATABASE IF NOT EXISTS sirenis_locker_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE sirenis_locker_db;
+-- Importar en la base ya creada y seleccionada desde hPanel/phpMyAdmin o CLI (-D).
+-- No crea ni selecciona bases: el nombre lo define quien instala. No borra datos.
 SET NAMES utf8mb4;
 
 CREATE TABLE IF NOT EXISTS users (
@@ -22,6 +21,8 @@ CREATE TABLE IF NOT EXISTS lockers (
   locker_no SMALLINT UNSIGNED NOT NULL,
   status ENUM('Disponible','Asignado','Sin llave','Dañado','Bloqueado','Ocupado','Revisión') NOT NULL,
   person_name VARCHAR(160) NULL,
+  document VARCHAR(30) NULL,
+  phone VARCHAR(30) NULL,
   department VARCHAR(120) NULL,
   supervisor VARCHAR(160) NULL,
   condition_label VARCHAR(120) NULL,

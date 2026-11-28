@@ -8,7 +8,7 @@
 -- Reversible: ejecutar el mismo ALTER con DEFAULT 'administrador'.
 -- No borra usuarios, contraseñas ni datos.
 
-USE sirenis_locker_db;
+-- La base ya está seleccionada en la conexión (hPanel/phpMyAdmin o mysql -D).
 
 ALTER TABLE users
   MODIFY COLUMN role ENUM('administrador','operador') NOT NULL DEFAULT 'operador';

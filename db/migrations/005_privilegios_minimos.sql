@@ -8,13 +8,13 @@
 --
 -- Idempotente: REVOKE de un privilegio no concedido genera un aviso, no un error
 -- en MariaDB; puede repetirse.
--- Reversible: GRANT DELETE ON sirenis_locker_db.* TO 'owenpusey'@'%';
+-- Reversible: GRANT DELETE ON NOMBRE_BASE.* TO 'owenpusey'@'%';
 --
 -- Ajustar el host ('localhost' o '127.0.0.1') según SHOW GRANTS del usuario real.
 
 -- Ejecutar como root:
--- REVOKE DELETE ON sirenis_locker_db.* FROM 'owenpusey'@'%';
--- REVOKE DELETE ON sirenis_locker_db.* FROM 'owenpusey'@'localhost';
+-- REVOKE DELETE ON NOMBRE_BASE.* FROM 'owenpusey'@'%';
+-- REVOKE DELETE ON NOMBRE_BASE.* FROM 'owenpusey'@'localhost';
 
 -- Comprobación posterior (como root):
 -- SHOW GRANTS FOR 'owenpusey'@'%';

@@ -243,3 +243,9 @@ Todas las 9 fases finalizadas exitosamente. Arquitectura completa integrada en `
 - Cambio de contraseña y desactivación fallan si no se puede incrementar la versión: los mensajes solo afirman revocación cuando la operación se completó.
 - Se eliminó `forceLogout()` de `app.js` (sin interfaz ni endpoint); no se creó un endpoint nuevo. Cookies `Secure`/`HttpOnly`/`SameSite=Lax` y `session_regenerate_id(true)` intactos.
 - `php -l` y `node --check` sin errores; pruebas funcionales con BD aislada pendientes.
+
+## Instalación portable y migraciones idempotentes (2026-11-28)
+- `db/schema.sql` ya no contiene `CREATE DATABASE` ni `USE`: se importa en la base creada y seleccionada desde hPanel/phpMyAdmin/CLI. Incluye `lockers.document`, `lockers.phone` y `users.session_version`, más índices, `uk_block_locker` y la FK `fk_movements_user`.
+- Migraciones `001`, `002`, `003`, `004` y `006` perdieron el `USE` fijo; `007` y `008` usan `INFORMATION_SCHEMA` + `PREPARE`, por lo que se pueden repetir sin duplicar columnas (MySQL 8 / MariaDB 10.4+). No eliminan registros ni tocan datos personales.
+- `docs/deploy.md` distingue instalación nueva (esquema + seed opcional + `004`/`006`) de actualización (orden `001`→`002`→`003`→`004`→`005` opcional→`006`→`007`→`008`) y documenta la verificación de columnas, índices y FK.
+- No se ejecutó ninguna migración contra bases reales.

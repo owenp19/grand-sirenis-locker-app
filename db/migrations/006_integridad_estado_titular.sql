@@ -14,7 +14,7 @@
 --             DROP TRIGGER trg_lockers_coherence_update;
 -- Requiere respaldo previo y autorización.
 
-USE sirenis_locker_db;
+-- La base ya está seleccionada en la conexión (hPanel/phpMyAdmin o mysql -D).
 
 DROP TRIGGER IF EXISTS trg_lockers_coherence_insert;
 DROP TRIGGER IF EXISTS trg_lockers_coherence_update;

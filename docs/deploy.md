@@ -86,45 +86,64 @@ Reglas:
 - Usar un usuario de BD con privilegios mínimos, nunca `root`.
 - `config.php` lee este archivo; si falta, caerá a valores por defecto. En el host verifica que `.env` exista antes de dar por terminado el despliegue.
 - Si Apache/PHP y MySQL están en contenedores distintos, `DB_HOST` debe ser el nombre del servicio, no `127.0.0.1`.
+- `DB_NAME` debe ser exactamente el nombre de la base creada en hPanel; `schema.sql` y las migraciones ya no fijan ningún nombre.
 
 ---
 
 ## 3. Base de datos: esquema y migraciones
 
-### 3.1 Respaldo previo (obligatorio en instalaciones con datos)
+### 3.1 Crear y seleccionar la base en hPanel
+
+1. Crea la base en hPanel (o phpMyAdmin) con `utf8mb4_unicode_ci` y anota el nombre exacto.
+2. **Selecciona esa base antes de importar cualquier SQL.** En CLI usa `mysql -h … -u … -p NOMBRE_BASE < archivo.sql`; en phpMyAdmin elige la base en el panel izquierdo.
+3. `db/schema.sql` y las migraciones **no contienen** `CREATE DATABASE` ni `USE`: sirven para cualquier nombre. `DB_NAME` en `.env` debe coincidir con la base creada.
+
+### 3.2 Respaldo previo (obligatorio si hay datos)
 
 ```bash
-mysqldump -h 127.0.0.1 -u root -p sirenis_locker_db > backup_$(date +%Y%m%d_%H%M).sql
+mysqldump -h 127.0.0.1 -u root -p NOMBRE_BASE > backup_$(date +%Y%m%d_%H%M).sql
 ```
 
-### 3.2 Base nueva
+### 3.3 Instalación nueva
 
-`db/schema.sql` **ya incluye** el rol, la unicidad `block_no + locker_no`, los índices y las columnas actuales. Por tanto, en una base nueva:
+`db/schema.sql` ya incluye `users` (con `session_version`), `lockers` (con `document` y `phone`), `movements`, índices, `uk_block_locker` y la FK `fk_movements_user`. Importarlo en la base seleccionada:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p < db/schema.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/schema.sql
 ```
 
-Después aplica solo las migraciones que añaden protecciones (las primeras tres son para bases antiguas):
+Opcional, **solo desarrollo/pruebas**, después del esquema:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/004_proteccion_movimientos.sql
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/006_integridad_estado_titular.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/seed.sql
 ```
 
-### 3.3 Base existente (instalación antigua)
-
-Aplicar en orden, desde la raíz del proyecto:
+Aplica únicamente las migraciones de protección (triggers):
 
 ```bash
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/001_roles_usuarios.sql
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/002_schema_hardening.sql
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/003_rol_predeterminado_operador.sql
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/004_proteccion_movimientos.sql
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < db/migrations/006_integridad_estado_titular.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/004_proteccion_movimientos.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/006_integridad_estado_titular.sql
 ```
 
-Antes de la `006`, comprobar que no hay datos incoherentes:
+**No ejecutes** `001`, `002`, `003`, `007` ni `008` en una base nueva: roles, índices, `document`, `phone` y `session_version` ya están en `schema.sql`.
+
+### 3.4 Actualización de instalación existente
+
+Tras el respaldo de 3.2, aplicar **en este orden** con la base seleccionada:
+
+```bash
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/001_roles_usuarios.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/002_schema_hardening.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/003_rol_predeterminado_operador.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/004_proteccion_movimientos.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/005_privilegios_minimos.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/006_integridad_estado_titular.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/007_locker_document_phone.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/008_users_session_version.sql
+```
+
+- `005` es opcional: quita `DELETE` al usuario de la app, requiere cuenta administrativa y **no debe ejecutarse con el usuario de aplicación**. Ajustar el host (`'localhost'` / `'127.0.0.1'` / `'%'`) según `SHOW GRANTS`.
+- Antes de la `006`, comprobar que no hay datos incoherentes:
 
 ```sql
 SELECT COUNT(*) FROM lockers WHERE status='Asignado' AND TRIM(COALESCE(person_name,''))='';
@@ -133,9 +152,19 @@ SELECT COUNT(*) FROM lockers WHERE status='Disponible' AND TRIM(COALESCE(person_
 
 Ambas deben devolver `0`.
 
-### 3.4 Privilegios mínimos (opcional, con root)
+- `007` y `008` consultan `INFORMATION_SCHEMA` antes de cada `ALTER TABLE`: se pueden repetir sin duplicar columnas. Ninguna migración elimina registros ni modifica datos personales.
 
-`db/migrations/005_privilegios_minimos.sql` quita `DELETE` al usuario de la app. Requiere cuenta administrativa y **no debe ejecutarse con el usuario de aplicación**. Ajustar el host (`'localhost'` / `'127.0.0.1'` / `'%'`) según `SHOW GRANTS`.
+Verificación posterior (compatible con MySQL 8 y MariaDB 10.4+):
+
+```sql
+SHOW COLUMNS FROM lockers LIKE 'document';
+SHOW COLUMNS FROM lockers LIKE 'phone';
+SHOW COLUMNS FROM users LIKE 'session_version';
+SHOW INDEX FROM lockers;
+SHOW CREATE TABLE movements\G
+```
+
+Esperado: `document` y `phone` `VARCHAR(30)`, `session_version` `INT UNSIGNED DEFAULT 1`; en `lockers`, PK `id`, UNIQUE `uk_block_locker (block_no, locker_no)` e índices `idx_status`, `idx_block`, `idx_person`; en `movements`, FK `fk_movements_user` hacia `users(id)` e índices `idx_created`, `idx_locker`, `idx_movements_person`.
 
 ### 3.5 Permisos de escritura de la app
 
@@ -267,7 +296,7 @@ DROP TRIGGER IF EXISTS trg_lockers_coherence_update;
 - **Restauración completa**:
 
 ```bash
-mysql -h 127.0.0.1 -u root -p sirenis_locker_db < backup_YYYYMMDD_HHMM.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < backup_YYYYMMDD_HHMM.sql
 ```
 
 - **Perfil**: si se usó la opción B, borrar solo esa cuenta con `DELETE FROM users WHERE username='admin'` antes de volver a crearla.
@@ -279,7 +308,7 @@ mysql -h 127.0.0.1 -u root -p sirenis_locker_db < backup_YYYYMMDD_HHMM.sql
 - [ ] `DocumentRoot` apunta a `public/`.
 - [ ] `.env` presente, fuera de `public/` y fuera de Git.
 - [ ] Usuario de BD con privilegios mínimos y contraseña real.
-- [ ] Esquema + migraciones aplicadas en el orden correcto.
+- [ ] Base creada en hPanel y seleccionada; esquema importado; migraciones `004`/`006` (nueva) o `001`→`008` (existente) en orden.
 - [ ] `private/runtime/` escribible por `www-data`.
 - [ ] Administrador creado desde `localhost`.
 - [ ] HTTPS con HSTS y cookie `Secure; HttpOnly; SameSite=Lax`.
