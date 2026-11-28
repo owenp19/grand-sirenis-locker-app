@@ -159,6 +159,7 @@ Verificación posterior (compatible con MySQL 8 y MariaDB 10.4+):
 ```sql
 SHOW COLUMNS FROM lockers LIKE 'document';
 SHOW COLUMNS FROM lockers LIKE 'phone';
+SHOW COLUMNS FROM users LIKE 'active';
 SHOW COLUMNS FROM users LIKE 'session_version';
 SHOW INDEX FROM lockers;
 SHOW CREATE TABLE movements\G

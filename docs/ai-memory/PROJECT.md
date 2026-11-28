@@ -237,7 +237,7 @@ Todas las 9 fases finalizadas exitosamente. Arquitectura completa integrada en `
 - Sin cambios de diseño ni textos estáticos; `printCertificate()` ya escapingaba su salida. `node --check` OK.
 
 ## Sesiones por versión de usuario (2026-11-28)
-- Migración `db/migrations/008_users_session_version.sql`: añade `users.session_version INT UNSIGNED NOT NULL DEFAULT 1` (también en `schema.sql`). Aplicarla en instalaciones existentes antes de desplegar este código.
+- Migración `db/migrations/008_users_session_version.sql`: añade `users.active TINYINT(1) UNSIGNED NOT NULL DEFAULT 1` y `users.session_version INT UNSIGNED NOT NULL DEFAULT 1` (ambas también en `schema.sql`). Es idempotente; aplicada el 28-nov-2026 en la BD local antes de desplegar este código.
 - `login.php` y la creación del primer administrador en `register.php` guardan `session_version` en `$_SESSION['user']`. `current_user()` exige `active === 1` **y** versión igual a MySQL; si MySQL falla, cierra la sesión (fail-closed). `is_admin()` ya era fail-closed y lee el rol en cada petición (cambio de rol efectivo al instante).
 - `revoke_user_sessions()` incrementa `session_version` (ya no toca la tabla `sessions`, inexistente) y mantiene válida la sesión actual; `force_logout()` solo regenera el ID y limpia la sesión.
 - Cambio de contraseña y desactivación fallan si no se puede incrementar la versión: los mensajes solo afirman revocación cuando la operación se completó.
@@ -248,4 +248,10 @@ Todas las 9 fases finalizadas exitosamente. Arquitectura completa integrada en `
 - `db/schema.sql` ya no contiene `CREATE DATABASE` ni `USE`: se importa en la base creada y seleccionada desde hPanel/phpMyAdmin/CLI. Incluye `lockers.document`, `lockers.phone` y `users.session_version`, más índices, `uk_block_locker` y la FK `fk_movements_user`.
 - Migraciones `001`, `002`, `003`, `004` y `006` perdieron el `USE` fijo; `007` y `008` usan `INFORMATION_SCHEMA` + `PREPARE`, por lo que se pueden repetir sin duplicar columnas (MySQL 8 / MariaDB 10.4+). No eliminan registros ni tocan datos personales.
 - `docs/deploy.md` distingue instalación nueva (esquema + seed opcional + `004`/`006`) de actualización (orden `001`→`002`→`003`→`004`→`005` opcional→`006`→`007`→`008`) y documenta la verificación de columnas, índices y FK.
-- No se ejecutó ninguna migración contra bases reales.
+- El 28-nov-2026 se aplicaron en la BD local `001`, `002`, `003`, `004`, `006`, `007` y `008` con `root` (el usuario de la app no tiene `ALTER`), previo respaldo en `%TEMP%\opencode\sirenis-backup\`. Se omitió `005` (opcional). Verificado: `active`/`session_version`, `document`/`phone`, rol por defecto `operador` y 4 triggers; 2 usuarios, 156 lockers, 2 movimientos, 0 incoherencias.
+
+## Paquete de producción sin información confidencial (2026-11-28)
+- `scripts/package-production.ps1` (npm: `package:production`) genera `dist/*production_*.zip` e inventario desde `git ls-files` con inclusión explícita: `public/`, `private/` (sin `runtime/`), `db/` (sin `seed.sql`), `.htaccess`, `.env.example`, `README.md` y `docs/deploy.md`.
+- Excluye `storage/backups/`, `tests/`, resultados/reportes Playwright, `node_modules/`, `logs/`, `.git/`, `scripts/`, `docs/ai-memory/`, `.env`, temporales y dependencias. No elimina respaldos originales ni modifica la BD.
+- Doble verificación: escaneo de secretos en archivos de texto y relectura del ZIP con rutas normalizadas. Último ZIP (20261128_184759): 58 entradas, 0 prohibidas, 0 secretos, 0 SQL fuera de `db/`.
+- `storage/backups/` no está versionado (`git ls-files` y `git log --all` = 0); no se reescribió el historial Git. Los SQL locales sin cifrar siguen siendo riesgo local: mantenerlos cifrados y fuera de public/.

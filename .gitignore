@@ -21,6 +21,7 @@ sirenis_locker_db_*.sql
 lockers_respaldo_*.json
 *.bak
 *.zip
+dist/
 
 # Playwright resultados y reportes
 playwright-report/
