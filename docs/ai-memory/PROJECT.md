@@ -230,3 +230,16 @@ Todas las 9 fases finalizadas exitosamente. Arquitectura completa integrada en `
   bitácora vacía en local, paginación verificada con page=3 (offset 40) y escenario ficticio de 150 lockers.
 - Pruebas: 22/22 comprobaciones de Fase 14 y 22/22 de Fase 13; `php -l` y `node --check` sin errores.
 - **No se desplegó.**
+
+## Escape XSS en app.js (2026-11-28)
+- `showCertificate()` escapa con `esc()` `message` y los campos de `certData` (locker_number, block_number, student_name, department, assignment_year) antes de `innerHTML`.
+- `offboardingSearch()` escapa `r.username` en el atributo `data-username` (ya escapaba `display_name`).
+- Sin cambios de diseño ni textos estáticos; `printCertificate()` ya escapingaba su salida. `node --check` OK.
+
+## Sesiones por versión de usuario (2026-11-28)
+- Migración `db/migrations/008_users_session_version.sql`: añade `users.session_version INT UNSIGNED NOT NULL DEFAULT 1` (también en `schema.sql`). Aplicarla en instalaciones existentes antes de desplegar este código.
+- `login.php` y la creación del primer administrador en `register.php` guardan `session_version` en `$_SESSION['user']`. `current_user()` exige `active === 1` **y** versión igual a MySQL; si MySQL falla, cierra la sesión (fail-closed). `is_admin()` ya era fail-closed y lee el rol en cada petición (cambio de rol efectivo al instante).
+- `revoke_user_sessions()` incrementa `session_version` (ya no toca la tabla `sessions`, inexistente) y mantiene válida la sesión actual; `force_logout()` solo regenera el ID y limpia la sesión.
+- Cambio de contraseña y desactivación fallan si no se puede incrementar la versión: los mensajes solo afirman revocación cuando la operación se completó.
+- Se eliminó `forceLogout()` de `app.js` (sin interfaz ni endpoint); no se creó un endpoint nuevo. Cookies `Secure`/`HttpOnly`/`SameSite=Lax` y `session_regenerate_id(true)` intactos.
+- `php -l` y `node --check` sin errores; pruebas funcionales con BD aislada pendientes.

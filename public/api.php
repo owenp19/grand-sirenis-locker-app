@@ -105,32 +105,46 @@ function normalize_name(string $s): string {
 function search_former_collaborators(PDO $db, string $query): array {
     $norm = normalize_name($query);
     if ($norm === '') return [];
-    $q = $db->prepare("SELECT person_name, department, GROUP_CONCAT(id ORDER BY id) AS locker_ids, COUNT(*) AS locker_count FROM lockers WHERE person_name IS NOT NULL AND TRIM(person_name) <> '' AND status IN ('Asignado','Ocupado','Revisión') GROUP BY person_name, department");
+    $q = $db->prepare("SELECT person_name, COALESCE(department,'') AS department, COALESCE(document,'') AS document,
+      GROUP_CONCAT(id ORDER BY id) AS locker_ids, COUNT(*) AS locker_count
+      FROM lockers
+      WHERE person_name IS NOT NULL AND TRIM(person_name) <> '' AND status IN ('Asignado','Ocupado','Revisión')
+      GROUP BY person_name, COALESCE(department,''), COALESCE(document,'')");
     $q->execute();
     $rows = $q->fetchAll(PDO::FETCH_ASSOC);
     $out = [];
     foreach ($rows as $r) {
         $name = (string) ($r['person_name'] ?? '');
         if ($name === '' || strpos(normalize_name($name), $norm) === false) continue;
+        $document = (string) ($r['document'] ?? '');
         $out[] = [
             'display_name' => $name,
-            'username' => $name,
             'department' => (string) ($r['department'] ?? ''),
-            'locker_ids' => array_map('intval', array_filter(explode(',', (string) ($r['locker_ids'] ?? '')))),
+            'document' => $document,
+            'document_hint' => $document !== '' ? '•••' . mb_substr($document, -4) : '',
+            // Los IDs son VARCHAR (p. ej. "1-02"): se conservan como cadenas.
+            'locker_ids' => array_values(array_filter(explode(',', (string) ($r['locker_ids'] ?? '')), static fn($v) => $v !== '')),
             'locker_count' => (int) ($r['locker_count'] ?? 0),
         ];
     }
-    usort($out, fn($a, $b) => strcmp($a['display_name'], $b['display_name']));
+    usort($out, fn($a, $b) => strcmp($a['display_name'], $b['display_name']) ?: strcmp($a['department'], $b['department']) ?: strcmp($a['document'], $b['document']));
     return array_slice($out, 0, 20);
 }
 
-function get_lockers_by_person(PDO $db, string $personName): array {
-    $q = $db->prepare('SELECT id, block_no, locker_no, status, person_name, department, assigned_date FROM lockers WHERE person_name = :person ORDER BY block_no, locker_no');
-    $q->execute([':person' => $personName]);
-    return $q->fetchAll(PDO::FETCH_ASSOC);
+function get_lockers_by_person(PDO $db, string $person, string $department = '', string $document = ''): array {
+    $q = $db->prepare("SELECT id, block_no, locker_no, status, person_name,
+      COALESCE(department,'') AS department, COALESCE(document,'') AS document,
+      COALESCE(CAST(assigned_date AS CHAR),'') AS assigned_date
+      FROM lockers WHERE person_name = :person AND status IN ('Asignado','Ocupado','Revisión')
+      ORDER BY block_no, locker_no");
+    $q->execute([':person' => $person]);
+    $rows = $q->fetchAll(PDO::FETCH_ASSOC);
+    // Departamento y documento son parte de la identidad: evita mezclar homónimos.
+    return array_values(array_filter($rows, static fn(array $r): bool =>
+        (string) $r['department'] === $department && (string) $r['document'] === $document));
 }
 
-function process_offboarding(PDO $db, array $user, array $lockerIds, string $reason, string $outcome, ?string $date, string $notes, ?string $person = null): array {
+function process_offboarding(PDO $db, array $user, array $lockerIds, string $reason, string $outcome, ?string $date, string $notes, ?string $person = null, string $department = '', string $document = ''): array {
     // 1. Rol administrador leído directamente de MySQL (no confiar solo en sesión).
     $q = $db->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
     $q->execute([(int) $user['id']]);
@@ -150,50 +164,54 @@ function process_offboarding(PDO $db, array $user, array $lockerIds, string $rea
     try {
         // 4. Bloquear los registros mediante SELECT FOR UPDATE con placeholders válidos.
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $locked = $db->prepare("SELECT id, block_no, locker_no, status, person_name, department FROM lockers WHERE id IN ($placeholders) FOR UPDATE");
+        $locked = $db->prepare("SELECT id, block_no, locker_no, status, person_name, COALESCE(department,'') AS department, COALESCE(document,'') AS document FROM lockers WHERE id IN ($placeholders) FOR UPDATE");
         $locked->execute($ids);
         $rows = $locked->fetchAll(PDO::FETCH_ASSOC);
         if (count($rows) !== count($ids)) fail('No se pudo bloquear algún locker.', 409);
         // 5. Procesar cada locker dentro de la transacción, verificando estado y titular.
         $by = $user['name'] ?? '';
+        $finalOutcome = $outcome === '' ? 'Disponible' : $outcome;
+        $finalDate = ($date !== null && $date !== '') ? $date : date('Y-m-d');
         $releasedCount = 0;
         $alreadyAvailableCount = 0;
         $errorCount = 0;
         $errorLockers = [];
+        $notProcessed = [];
+        $releasedLockers = [];
         $movementDescriptions = [];
         foreach ($rows as $l) {
             $lid = $l['id'];
             $actualPerson = (string) ($l['person_name'] ?? '');
             if ($l['status'] === 'Disponible') {
                 $alreadyAvailableCount++;
-                continue; // Ya está disponible, no procesar liberación.
+                $notProcessed[] = "Locker $lid: ya estaba disponible";
+                continue;
             }
-            if (!in_array($l['status'], ['Asignado', 'Ocupado', 'Revisión'], true)) {
-                $errorLockers[] = "Locker $lid: estado {$l['status']}";
+            $incident = null;
+            if (!in_array($l['status'], ['Asignado', 'Ocupado', 'Revisión'], true)) $incident = "estado {$l['status']}";
+            // Nunca liberar por coincidencia parcial: titular, departamento y documento deben coincidir.
+            elseif ($person !== null && $actualPerson !== $person) $incident = 'titular no coincide';
+            elseif ((string) ($l['department'] ?? '') !== $department || (string) ($l['document'] ?? '') !== $document) $incident = 'departamento/documento no coinciden';
+            if ($incident !== null) {
+                $detail = "Locker $lid: $incident";
+                $errorLockers[] = $detail;
+                $notProcessed[] = $detail;
                 $errorCount++;
                 continue;
             }
-            // Nunca liberar basándose solo en coincidencia parcial de nombre: verificar titular explícito.
-            if ($person !== null && $actualPerson !== $person) {
-                $errorLockers[] = "Locker $lid: titular no coincide";
-                $errorCount++;
-                continue;
-            }
-            // Registrar movimiento antes (snapshot).
-            $snapshotBefore = json_encode(['status'=>$l['status'],'person_name'=>$l['person_name'],'department'=>$l['department']], JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
-            // Cambiar el estado del locker a Disponible y limpiar campos del titular.
-            $finalOutcome = $outcome === '' ? 'Disponible' : $outcome;
-            $finalDate = $date !== null ? $date : date('Y-m-d');
-            // Corregir interpolación de observaciones (concatenación explícita).
+            // Snapshot previo sin documento ni teléfono: no se copian datos personales al historial.
+            $before = ['status'=>$l['status'],'person_name'=>$l['person_name'],'department'=>$l['department']];
             $reasonFinal = $reason . ' (' . $finalDate . '). ' . $notes;
-            $db->prepare('UPDATE lockers SET status=?, previous_owner=?, person_name=NULL, department=NULL, supervisor=NULL, assigned_date=NULL, delivered_by=NULL, reason=?, change_from=NULL, change_to=NULL, date_invalid=0 WHERE id=?')
+            // previous_owner conserva el titular; se limpian todos los datos personales del locker.
+            $db->prepare('UPDATE lockers SET status=?, previous_owner=?, person_name=NULL, document=NULL, phone=NULL, department=NULL, supervisor=NULL, condition_label=NULL, assigned_date=NULL, delivered_by=NULL, reason=?, change_from=NULL, change_to=NULL, date_invalid=0 WHERE id=?')
                 ->execute([$finalOutcome, $actualPerson, $reasonFinal, $lid]);
             $after = get_lock($db, $lid);
             // Movimiento de liberación (historial conservado).
             $movDetail = "$actualPerson: $reason · liberación $finalDate · $finalOutcome. Responsable: $by. $notes";
-            save_movement($db, $user, 'Liberación', $lid, $actualPerson, $movDetail, ['status'=>$l['status'],'person_name'=>$l['person_name'],'department'=>$l['department']], $after);
+            save_movement($db, $user, 'Liberación', $lid, $actualPerson, $movDetail, $before, $after);
             $releasedCount++;
             $movementDescriptions[] = $lid . ': ' . $movDetail;
+            $releasedLockers[] = $lid . ': ' . $finalOutcome;
         }
         // 6. Confirmar la transacción.
         $db->commit();
@@ -201,7 +219,15 @@ function process_offboarding(PDO $db, array $user, array $lockerIds, string $rea
         if ($errorCount > 0) {
             $message .= ", $errorCount error(es): " . implode(', ', $errorLockers);
         }
-        return ['ok'=>true, 'message'=>$message, 'released'=>$releasedCount, 'alreadyAvailable'=>$alreadyAvailableCount, 'errors'=>$errorCount, 'lockers'=>$movementDescriptions];
+        return [
+            'ok'=>true, 'message'=>$message, 'released'=>$releasedCount,
+            'alreadyAvailable'=>$alreadyAvailableCount, 'errors'=>$errorCount, 'lockers'=>$movementDescriptions,
+            'report'=>[
+                'person'=>(string) $person, 'department'=>$department, 'date'=>$finalDate, 'by'=>$by,
+                'found'=>count($ids), 'released'=>$releasedCount, 'notProcessed'=>count($notProcessed),
+                'releasedLockers'=>$releasedLockers, 'notProcessedDetails'=>$notProcessed, 'errorMessages'=>$errorLockers,
+            ],
+        ];
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         error_log('Offboarding transaction error: ' . $e->getMessage());
@@ -354,18 +380,24 @@ try {
     // Parsear cuerpo JSON una sola vez (el frontend envía POST con application/json).
     $body = json_decode((string) file_get_contents('php://input'), true);
     if (!is_array($body)) $body = [];
-    // Salida de personal: disponible para todo usuario autenticado creado por el administrador.
+    // Salida de personal: solo administradores. Lecturas por GET; process exige POST + CSRF más abajo.
     $offAction = (string) ($_GET['action'] ?? $body['action'] ?? '');
-    if ($resource === 'offboarding' && $offAction === 'search') {
-        $q = (string) ($_GET['q'] ?? $body['q'] ?? '');
-        if ($q === '') respond(['ok'=>false, 'message'=>'Parámetro de búsqueda vacío.'], 400);
-        $results = search_former_collaborators($db, $q);
-        respond(['ok'=>true, 'results'=>$results, 'query'=>$q]);
-    }
-    if ($resource === 'offboarding' && $offAction === 'getLockers') {
-        $person = (string) ($_GET['person'] ?? $body['person'] ?? '');
+    if ($resource === 'offboarding' && in_array($offAction, ['search','getLockers'], true)) {
+        if ($method !== 'GET') fail('Ruta no permitida.', 405);
+        if (!$isAdmin) fail('Solo un administrador puede usar la salida de personal.', 403);
+        if ($offAction === 'search') {
+            $q = (string) ($_GET['q'] ?? '');
+            if (mb_strlen($q, 'UTF-8') > 160) fail('Búsqueda demasiado larga.', 400);
+            if (trim($q) === '') respond(['ok'=>false, 'message'=>'Parámetro de búsqueda vacío.'], 400);
+            $results = search_former_collaborators($db, $q);
+            respond(['ok'=>true, 'results'=>$results, 'query'=>$q]);
+        }
+        $person = (string) ($_GET['person'] ?? '');
+        $department = (string) ($_GET['department'] ?? '');
+        $document = (string) ($_GET['document'] ?? '');
         if ($person === '') respond(['ok'=>false, 'message'=>'Falta el parámetro person.'], 400);
-        $lockers = get_lockers_by_person($db, $person);
+        if (mb_strlen($person,'UTF-8') > 160 || mb_strlen($department,'UTF-8') > 120 || mb_strlen($document,'UTF-8') > 30) fail('Parámetros no válidos.', 400);
+        $lockers = get_lockers_by_person($db, $person, $department, $document);
         respond(['ok'=>true, 'lockers'=>$lockers]);
     }
     if ($method==='GET' && $resource==='bootstrap') {
@@ -501,12 +533,17 @@ try {
         $q->execute([(int) $user['id']]);
         $account = $q->fetch();
         if (!$account || !password_verify($currentPassword, (string) $account['password_hash'])) fail('La contraseña actual es incorrecta.', 400);
-        // Generate new hash
         $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
-        // Update password in DB
-        $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$newHash, (int) $user['id']]);
-        // Revoke all previous sessions (force re-login)
-        revoke_user_sessions((int) $user['id']);
+        $db->beginTransaction();
+        try {
+            $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$newHash, (int) $user['id']]);
+            if (!revoke_user_sessions((int) $user['id'])) throw new RuntimeException('No se pudieron revocar las sesiones.');
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            error_log('Change password error: ' . $e->getMessage());
+            fail('No se pudo actualizar la contraseña. Inténtalo de nuevo.', 500);
+        }
         respond(['ok'=>true,'message'=>'Contraseña actualizada correctamente. Las sesiones anteriores han sido revocadas.','user'=>['id'=>(int)$user['id'],'name'=>$user['name'],'username'=>$user['username'],'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin]]);
     }
     if ($method==='POST' && $resource==='users' && isset($body['action']) && $body['action']==='deactivate') {
@@ -521,7 +558,7 @@ try {
             $q->execute([$targetId]);
             $account = $q->fetch();
             if (!$account) fail('Usuario no encontrado.', 404);
-            if ((string) ($account['active'] ?? '1') === '0') fail('El usuario ya está desactivado.', 409);
+            if ((int) ($account['active'] ?? 0) !== 1) fail('El usuario ya está desactivado.', 409);
             // Evitar desactivar al último administrador activo (bloquea filas de admin activo).
             if ((string) $account['role'] === 'administrador') {
                 $adminCount = (int) $db->query("SELECT id FROM users WHERE role='administrador' AND active=1 FOR UPDATE")->rowCount();
@@ -531,7 +568,7 @@ try {
             $db->prepare('UPDATE users SET active = 0 WHERE id = ?')->execute([$targetId]);
             // Registrar quién realizó la desactivación.
             error_log('User deactivation: targetId='.$targetId.' targetUser='.(string)$account['username'].' deactivatedBy='.(string)($user['username']??''));
-            revoke_user_sessions($targetId);
+            if (!revoke_user_sessions($targetId)) throw new RuntimeException('No se pudieron revocar las sesiones.');
             $db->commit();
             respond(['ok'=>true,'message'=>'Usuario desactivado correctamente. Las sesiones han sido revocadas.','deactivated_by'=>(string)($user['username']??'')]);
         } catch (Throwable $e) {
@@ -541,18 +578,22 @@ try {
         }
     }
     if ($method==='POST' && $resource==='offboarding' && isset($body['action']) && $body['action']==='process') {
-        // Normalizar lockerIds: array o string separada por comas; enteros positivos, únicos, no vacíos.
+        if (!$isAdmin) fail('Solo un administrador puede liberar lockers.', 403);
+        // Normalizar lockerIds: array o cadena separada por comas; IDs VARCHAR únicos y no vacíos.
         $rawIds = $body['lockerIds'] ?? [];
         if (is_string($rawIds)) $rawIds = preg_split('/\s*,\s*/', $rawIds, -1, PREG_SPLIT_NO_EMPTY);
         if (!is_array($rawIds)) $rawIds = [];
         $person = field($body, 'person', 160);
+        $department = field($body, 'department', 120);
+        $document = field($body, 'document', 30);
         $reason = field($body, 'reason', 100, true);
         $notes = field($body, 'notes', 1500);
         $outcome = field($body, 'outcome', 20);
         $date = valid_date(field($body, 'date', 10), false);
         if (empty($rawIds)) fail('No hay lockers seleccionados.', 400);
+        if ($person === '') fail('No hay colaborador seleccionado.', 400);
         if ($reason === '') fail('Debe indicar un motivo de salida.', 400);
-        $result = process_offboarding($db, $user, $rawIds, $reason, $outcome, $date, $notes, $person);
+        $result = process_offboarding($db, $user, $rawIds, $reason, $outcome, $date, $notes, $person, $department, $document);
         respond($result);
     }
     respond(do_action($db,$user,$resource,$body));

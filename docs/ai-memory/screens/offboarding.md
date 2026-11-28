@@ -118,3 +118,10 @@ El informe permite imprimir o exportar a CSV usando las capacidades nativas del 
 - Sin cambios de lógica ni endpoints.
 - Fase 14: acceso habilitado también para operadores creados por el administrador. Se eliminaron los
   bloqueos de rol en `search`, `getLockers` y `process`; el botón de sidebar ya no depende de `$isAdmin`.
+
+## Corrección integral (2026-11-28) — prevalece sobre lo anterior
+- La nota de Fase 14 quedó **obsoleta**: `search`/`getLockers` exigen `GET` + rol administrador; `process` exige `POST` + CSRF global + admin (revalidado en MySQL). Los operadores reciben 403 en la API.
+- La búsqueda conserva IDs VARCHAR (`1-02`) y agrupa por nombre + departamento + documento; expone `document_hint` enmascarado. `getLockers` filtra por los tres campos para no mezclar homónimos.
+- La vista en `app.js` permite seleccionar candidato, marcar lockers, indicar motivo/observaciones, confirmar y ver informe final (encontrados/liberados/no procesados/errores) con botón de impresión.
+- `process_offboarding()` valida titular/departamento/documento bajo `SELECT FOR UPDATE`, limpia `person_name`, `document`, `phone`, `department`, `supervisor`, `condition_label`, `assigned_date` y `delivered_by`; conserva `previous_owner` y la bitácora, sin documento/teléfono en snapshots.
+- Sin cambios en `users` ni en otros módulos. `php -l public/api.php` y `node --check public/assets/js/app.js`: OK.

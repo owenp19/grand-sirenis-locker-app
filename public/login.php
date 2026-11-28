@@ -19,13 +19,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Introduce un usuario y una contraseña válidos.';
         } else {
             try {
-                $q = db()->prepare('SELECT id, username, display_name, password_hash, role FROM users WHERE username = ? LIMIT 1');
+                $q = db()->prepare('SELECT id, username, display_name, password_hash, role, active, session_version FROM users WHERE username = ? LIMIT 1');
                 $q->execute([$username]);
                 $account = $q->fetch();
                 // Hash ficticio para igualar el tiempo de respuesta cuando el usuario no existe.
                 $dummyHash = '$2y$10$jBwtvLLlmuFDOc3dhP0uNOwo64o6Dca6JuLol7B/xH.gVt06G74PK';
                 $valid = password_verify($password, $account ? (string) $account['password_hash'] : $dummyHash);
-                if ($account && $valid) {
+                if ($account && $valid && (int) ($account['active'] ?? 0) === 1) {
                     session_regenerate_id(true);
                     unset($_SESSION['csrf']);
                     $_SESSION['user'] = [
@@ -33,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         'username' => (string) $account['username'],
                         'name' => (string) $account['display_name'],
                         'role' => (string) $account['role'],
+                        'session_version' => (int) ($account['session_version'] ?? 1),
                     ];
                     $_SESSION['last_seen'] = time();
                     $_SESSION['started_at'] = time();
@@ -45,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Throwable $e) {
                 error_log('LockerFlow login: ' . $e->getMessage());
                 $error = $e instanceof PDOException && $e->getCode() === '42S22'
-                    ? 'Falta actualizar la base de datos. Ejecuta db/migrations/001_roles_usuarios.sql.'
+                    ? 'Falta actualizar la base de datos. Ejecuta las migraciones pendientes en db/migrations/.'
                     : 'No se pudo consultar MySQL. Verifica que esté activo y configurado.';
             }
         }

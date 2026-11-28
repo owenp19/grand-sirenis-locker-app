@@ -34,7 +34,7 @@ const nfmt=v=>new Intl.NumberFormat('es-CO').format(v);
 const compare=(a,b)=>{const aa=a.id.split('-').map(Number),bb=b.id.split('-').map(Number);return aa[0]-bb[0]||aa[1]-bb[1]};
 const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
 const initialPage=(location.hash||'').slice(1);
-const S={lockers:[],movements:[],user:{name:'Responsable',role:'operador',isAdmin:false},page:PAGES[initialPage]?initialPage:'dashboard',filter:'',block:'',search:'',pageNum:1,historySearch:'',loaded:false,installPrompt:null,searchTimer:null,lastFocus:null,activityRange:14,serverTime:'',loadedAt:0,activeTab:'inventario',_lastPage:null,serverStatus:'checking'};
+const S={lockers:[],movements:[],user:{name:'Responsable',role:'operador',isAdmin:false},page:PAGES[initialPage]?initialPage:'dashboard',filter:'',block:'',search:'',pageNum:1,historySearch:'',loaded:false,installPrompt:null,searchTimer:null,lastFocus:null,activityRange:14,serverTime:'',loadedAt:0,activeTab:'inventario',_lastPage:null,serverStatus:'checking',certificate:null};
 let timer;
 const API_TIMEOUT=8000;
 const STATUS_TIMEOUT=6000;
@@ -390,9 +390,11 @@ function offboardingView(){
           <div class="offboarding-person-copy">
             <strong id="offboardingPersonName"></strong>
             <span>Colaborador seleccionado</span>
+            <small id="offboardingPersonMeta"></small>
           </div>
           <span class="offboarding-count">Lockers <b id="offboardingLockerCount">0</b></span>
         </div>
+        <div class="offboarding-locker-list" id="offboardingLockerList"></div>
       </div>
     </section>
 
@@ -406,6 +408,16 @@ function offboardingView(){
       </header>
       <div class="offboarding-card-body">
         <input type="hidden" id="offboardingLockerIds" value="">
+        <div class="offboarding-form-grid">
+          <div>
+            <label class="offboarding-label" for="offboardingReason">Motivo de salida</label>
+            <select id="offboardingReason" class="offboarding-input"><option value="">Selecciona el motivo</option><option>Salida del hotel</option><option>Renuncia</option><option>Fin de contrato</option><option>Cambio de locker</option><option>Otro</option></select>
+          </div>
+          <div>
+            <label class="offboarding-label" for="offboardingNotes">Observaciones</label>
+            <textarea id="offboardingNotes" class="offboarding-input" rows="3" placeholder="Detalles adicionales (opcional)"></textarea>
+          </div>
+        </div>
         <div class="offboarding-warning">¿Seguro que deseas liberar los lockers de <strong id="offboardingPersonName2"></strong>?</div>
         <div class="offboarding-summary">
           <div class="offboarding-summary-item"><span>Proceso</span><strong>Salida de personal</strong></div>
@@ -602,55 +614,24 @@ async function submit(form){
   finally{form.removeAttribute('aria-busy')}
 }
 function showCertificate(certData,message){
-  const html = `<div class="certificate-result"><h2>¡Acta de asignación generada!</h2><p>${message}</p><div class="certificate-details"><p>Locker: ${certData.locker_number} · Bloque ${certData.block_number}</p><p>Colaborador: ${certData.student_name}</p><p>Departamento: ${certData.department}</p><p>Año: ${certData.assignment_year}</p></div><button type="button" class="btn btn-gold" data-action="print-certificate">${icon('printer')} Ver e imprimir acta</button></div>`;
+  const html = `<div class="certificate-result"><h2>¡Acta de asignación generada!</h2><p>${esc(message)}</p><div class="certificate-details"><p>Locker: ${esc(certData.locker_number)} · Bloque ${esc(certData.block_number)}</p><p>Colaborador: ${esc(certData.student_name)}</p><p>Departamento: ${esc(certData.department)}</p><p>Año: ${esc(certData.assignment_year)}</p></div><button type="button" class="btn btn-gold" data-action="print-certificate">${icon('printer')} Ver e imprimir acta</button></div>`;
   el('modalRoot').innerHTML=`<div class="modal-backdrop" id="overlay"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><header class="modal-head"><h2 id="modalTitle">Certificado de asignación</h2><button type="button" class="modal-close" data-action="close" aria-label="Cerrar">${icon('x')}</button></header><div class="modal-body">${html}</div><footer class="modal-foot"><button type="button" class="btn btn-navy" data-action="close">Cerrar</button></footer></section></div>`;
   document.body.classList.add('modal-open');
   announce('Certificado de asignación generado');
   // Add event listener for print button
   const printBtn = el('modalRoot').querySelector('[data-action="print-certificate"]');
-  if(printBtn){printBtn.addEventListener('click',()=>printCertificate(certData));}
+  S.certificate=certData;
+  if(printBtn){printBtn.addEventListener('click',()=>openCertificate());}
 }
-function printCertificate(certData){
-  // Close the modal first
+/** Abre el acta oficial (assets/certificate.html) con los datos de la asignación. */
+function openCertificate(){
+  const data=S.certificate;
+  if(!data||typeof data!=='object'){notify('No hay datos de asignación para generar el acta.',true);return}
+  try{sessionStorage.setItem('lockerCertificateData',JSON.stringify(data))}
+  catch(e){notify('No se pudo preparar el acta.',true);return}
   close();
-  // Generate and print the certificate PDF
-  const printWindow = window.open('', '_blank');
-  if(!printWindow){notify('Permite las ventanas emergentes para imprimir el acta.',true);return}
-  {
-    const e = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
-    const lockerNumber = e(certData.locker_number);
-    const blockNumber = e(certData.block_number);
-    const studentName = e(certData.student_name);
-    const documentNo = e(certData.document);
-    const phone = e(certData.phone);
-    const department = e(certData.department);
-    const supervisor = e(certData.supervisor);
-    const assignmentYear = e(certData.assignment_year);
-    const assignmentDate = e(certData.assignment_date);
-    const assignedBy = e(certData.assigned_by);
-    printWindow.document.write('<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Acta de asignación - Grand Sirenis</title>');
-    printWindow.document.write('<style>@page{size:A4;margin:16mm;}body{font-family:"Roboto",sans-serif;color:#111;margin:0;}.page{page-break-after:always;}.page:last-child{page-break-after:auto;}.header{text-align:center;margin-bottom:26px;}.header img{width:110px;height:auto;display:block;margin:0 auto 10px;}.title{color:#8b5a2b;font-size:17pt;margin:0 0 6px;font-weight:700;}.code{font-size:9pt;color:#666;margin:0 0 18px;}.field-table{width:100%;border-collapse:collapse;margin-top:10px;}.field-table td{border:1px solid #b9c4cf;padding:6px 8px;font-size:10pt;vertical-align:top;}.field-table td.k{background:#eef2f5;font-weight:700;width:42%;color:#1a3a5c;}.rules{margin-top:26px;border:1px solid #b9c4cf;padding:12px;font-size:9pt;color:#333;}.rules h3{margin:0 0 8px;font-size:10pt;color:#8b5a2b;}.sign{margin-top:30px;}.sign-line{display:flex;justify-content:space-between;margin-top:22px;font-size:9pt;color:#333;}.sign-line span{border-bottom:1px solid #111;min-width:170px;text-align:center;padding-bottom:3px;}.sign-note{font-size:8pt;color:#666;margin-top:8px;}@media print{body{padding:0;}}</style>');
-    printWindow.document.write('</head><body>');
-    printWindow.document.write('<div class="page">');
-    printWindow.document.write('<div class="header"><img src="assets/image/grand-sirenis-locker-app-logo-black-720.png" alt="Grand Sirenis San Andrés"><div class="title">ACTA DE ASIGNACIÓN DE LOCKER</div><div class="code">Código documental: 9-05</div></div>');
-    printWindow.document.write('<table class="field-table"><tr><td class="k">Casillero (número)</td><td>'+lockerNumber+'</td><td class="k">Bloque</td><td>'+blockNumber+'</td></tr>');
-    printWindow.document.write('<tr><td class="k">Colaborador (nombre y apellidos)</td><td>'+studentName+'</td><td class="k">Documento de identidad</td><td>'+documentNo+'</td></tr>');
-    printWindow.document.write('<tr><td class="k">Teléfono</td><td>'+phone+'</td><td class="k">Área / Departamento</td><td>'+department+'</td></tr>');
-    printWindow.document.write('<tr><td class="k">Jefe directo</td><td>'+supervisor+'</td><td class="k">Fecha de asignación</td><td>'+assignmentDate+'</td></tr>');
-    printWindow.document.write('<tr><td class="k">Año de asignación</td><td>'+assignmentYear+'</td><td class="k">Asignado por</td><td>'+assignedBy+'</td></tr>');
-    printWindow.document.write('</table>');
-    printWindow.document.write('</div>');
-    printWindow.document.write('<div class="page">');
-    printWindow.document.write('<div class="rules"><h3>Reglamento y condiciones de asignación</h3><p>Reproducir íntegramente el reglamento del formato físico original de Grand Sirenis San Andrés (referencia física pendiente de incorporar al repositorio antes de reproducir fielmente).</p></div>');
-    printWindow.document.write('<div class="sign"><div class="sign-line"><span>Día de la constancia: ________</span><span>Quién recibe (firma): ________</span></div><div class="sign-note">Campos de firma dejados vacíos conforme al formato acordado.</div></div>');
-    printWindow.document.write('</div>');
-    printWindow.document.write('</body></html>');
-    printWindow.document.close();
-    const triggerPrint=()=>{try{printWindow.focus();printWindow.print()}catch(e){}};
-    printWindow.addEventListener('afterprint',()=>{try{printWindow.close()}catch(e){}});
-    if(printWindow.document.readyState==='complete'){setTimeout(triggerPrint,250)}
-    else{printWindow.addEventListener('load',()=>setTimeout(triggerPrint,250),{once:true})}
-  }
+  const certWindow=window.open('assets/certificate.html','_blank');
+  if(!certWindow){sessionStorage.removeItem('lockerCertificateData');notify('Permite las ventanas emergentes para ver el acta.',true)}
 }
 async function refreshDashboard(){
   const btn=document.querySelector('[data-action="refresh"]');
@@ -660,7 +641,7 @@ async function refreshDashboard(){
   finally{const next=document.querySelector('[data-action="refresh"]');if(next){next.disabled=false;next.removeAttribute('aria-busy')}}
 }
 function handle(action,id=''){
-  if(action==='close'){close();return}if(action==='assign'){openAssign(id);return}if(action==='release'){openRelease(id);return}if(action==='transfer'){openTransfer(id);return}if(action==='status'){openStatus(id);return}if(action==='edit'){openEdit(id);return}if(action==='reconcile'){openReconcile(id);return}if(action==='detail'){openDetail(id);return}if(action==='offboarding-search'){offboardingSearch();return}if(action==='offboarding-confirm'){offboardingConfirm();return}if(action==='offboarding-cancel'){offboardingCancel();return}if(action==='historyMore'){loadHistoryPage((S.historyPage||1)+1).catch(()=>notify('No se pudieron cargar más movimientos.',true));return}
+  if(action==='close'){close();return}if(action==='assign'){openAssign(id);return}if(action==='release'){openRelease(id);return}if(action==='transfer'){openTransfer(id);return}if(action==='status'){openStatus(id);return}if(action==='edit'){openEdit(id);return}if(action==='reconcile'){openReconcile(id);return}if(action==='detail'){openDetail(id);return}if(action==='offboarding-search'){offboardingSearch();return}if(action==='offboarding-select'){offboardingSelect(id);return}if(action==='offboarding-confirm'){offboardingConfirm();return}if(action==='offboarding-print'){window.print();return}if(action==='offboarding-cancel'){offboardingCancel();return}if(action==='historyMore'){loadHistoryPage((S.historyPage||1)+1).catch(()=>notify('No se pudieron cargar más movimientos.',true));return}
   if(action==='block'){go('lockers',true,{block:id});return}
   if(action==='filterStatus'){go('lockers',true,{filter:id});return}
   if(action==='viewAvailable'){go('lockers',true,{filter:'Disponible'});return}
@@ -680,51 +661,112 @@ function handle(action,id=''){
 function offboardingSearch(){
   const query = el('offboardingQuery')?.value.trim() || '';
   if(!query){ notify('Ingresa un nombre para buscar.',true); return; }
-  const formData = { action: 'search', q: query };
-  request('offboarding', formData).then(result => {
+  request('offboarding', null, {action:'search',q:query}).then(result => {
     if(!result.ok){ notify(result.message||'Error en la búsqueda.',true); return; }
     const results = result.results || [];
+    S.offboarding = {results, person:null, lockers:[], selected:[]};
     const list = el('offboardingResults');
     if(!list)return;
-    let html = '';
-    results.forEach(r => {
-      const name = r.display_name || r.username || '';
-      html += `<div class="result-item" data-username="${r.username}">${esc(name)}</div>`;
-    });
-    list.innerHTML = html || '<div class="no-results">No se encontraron colaboradores.</div>';
+    list.innerHTML = results.length ? results.map((r,i)=>{
+      const meta = [r.department, r.document_hint].filter(Boolean).join(' · ');
+      return `<button type="button" class="result-item" data-action="offboarding-select" data-id="${i}"><strong>${esc(r.display_name)}</strong>${meta?`<small>${esc(meta)}</small>`:''}<small>${esc(String(r.locker_count))} lockers</small></button>`;
+    }).join('') : '<div class="no-results">No se encontraron colaboradores.</div>';
     list.classList.remove('hidden');
-    if(results.length>0){ list.querySelectorAll('.result-item')[0]?.classList.add('highlight'); }
-    S.pageNum = 1;
+    el('offboardingPreview')?.classList.add('hidden');
+    el('offboardingProcess')?.classList.add('hidden');
+    el('offboardingResult')?.classList.add('hidden');
+    list.querySelector('[data-action="offboarding-select"]')?.classList.add('highlight');
   }).catch(e=>{ notify(e.message||'Error inesperado.',true); });
+}
+
+function offboardingSelect(index){
+  const st = S.offboarding || {};
+  const r = (st.results || [])[Number(index)];
+  if(!r)return;
+  const params = {action:'getLockers', person:r.display_name, department:r.department||'', document:r.document||''};
+  request('offboarding', null, params).then(result => {
+    if(!result.ok){ notify(result.message||'No se pudieron cargar los lockers.',true); return; }
+    const lockers = result.lockers || [];
+    S.offboarding = Object.assign({}, st, {person:r, lockers, selected:lockers.map(l=>String(l.id))});
+    const preview = el('offboardingPreview');
+    if(!preview)return;
+    el('offboardingPersonName').textContent = r.display_name;
+    el('offboardingPersonMeta').textContent = [r.department, r.document_hint].filter(Boolean).join(' · ');
+    el('offboardingLockerCount').textContent = String(lockers.length);
+    el('offboardingLockerList').innerHTML = lockers.length ? lockers.map(l=>`<label class="offboarding-locker"><input type="checkbox" class="offboarding-locker-check" data-locker="${esc(l.id)}" checked><span><strong>${esc(l.id)}</strong> · ${esc(l.status)}</span><small>${esc(l.block_no ? 'Bloque '+l.block_no : '')} ${esc(l.assigned_date||'')}</small></label>`).join('') : '<div class="no-results">Este colaborador no tiene lockers asignados.</div>';
+    el('offboardingPersonName2').textContent = r.display_name;
+    el('offboardingLockerIds').value = S.offboarding.selected.join(',');
+    el('offboardingLockerCount2').textContent = String(S.offboarding.selected.length);
+    const confirmBtn = document.querySelector('[data-action="offboarding-confirm"]');
+    if(confirmBtn)confirmBtn.disabled = S.offboarding.selected.length === 0;
+    preview.classList.remove('hidden');
+    el('offboardingProcess')?.classList.remove('hidden');
+    el('offboardingResult')?.classList.add('hidden');
+    preview.scrollIntoView({behavior:'smooth',block:'nearest'});
+  }).catch(e=>{ notify(e.message||'Error inesperado.',true); });
+}
+
+function offboardingToggle(input){
+  const st = S.offboarding;
+  if(!st || !input)return;
+  const id = input.dataset.locker || '';
+  st.selected = input.checked ? st.selected.filter(x=>x!==id).concat(id) : st.selected.filter(x=>x!==id);
+  el('offboardingLockerIds').value = st.selected.join(',');
+  el('offboardingLockerCount2').textContent = String(st.selected.length);
+  const confirmBtn = document.querySelector('[data-action="offboarding-confirm"]');
+  if(confirmBtn)confirmBtn.disabled = st.selected.length === 0;
 }
 
 function offboardingConfirm(){
-  const personName = el('offboardingPersonName2')?.textContent || '';
-  const lockerCount = el('offboardingLockerCount2')?.textContent || '0';
-  if(!personName){ notify('No hay colaborador seleccionado.',true); return; }
-  if(!confirm(`¿Seguro deseas liberar los lockers de ${personName}? Se liberarán ${lockerCount} lockers y la acción no se puede deshacer.`)){ return; }
-  const lockerIdsInput = el('offboardingLockerIds');
-  const lockerIds = lockerIdsInput ? lockerIdsInput.value : '';
-  if(!lockerIds){ notify('No hay lockers seleccionados para liberar.',true); return; }
-  const formData = {
-    action: 'process',
-    lockerIds: String(lockerIds).split(',').filter(Boolean),
-    person: personName,
-    reason: el('offboardingReason')?.value || '',
-    notes: el('offboardingNotes')?.value || '',
-    outcome: 'Disponible',
-    date: nowYYYYMMDD(),
-  };
-  request('offboarding', formData).then(result => {
-    if(result.ok){
-      notify(result.message||'Operación completada.',false);
-      go('dashboard'); render();
-    }else{ notify(result.message||'Error en la confirmación.',true); }
-  }).catch(e=>{ notify(e.message||'Error inesperado.',true); });
+  const st = S.offboarding || {};
+  const person = st.person || null;
+  if(!person){ notify('No hay colaborador seleccionado.',true); return; }
+  const ids = st.selected || [];
+  if(!ids.length){ notify('Selecciona al menos un locker.',true); return; }
+  const reason = el('offboardingReason')?.value || '';
+  const notes = el('offboardingNotes')?.value || '';
+  if(!reason){ notify('Indica el motivo de salida.',true); el('offboardingReason')?.focus(); return; }
+  if(!confirm(`¿Seguro deseas liberar ${ids.length} locker(s) de ${person.display_name}? Esta acción no se puede deshacer.`)){ return; }
+  const body = {action:'process', lockerIds:ids, person:person.display_name, department:person.department||'', document:person.document||'', reason, notes, outcome:'Disponible', date:now()};
+  const confirmBtn = document.querySelector('[data-action="offboarding-confirm"]');
+  if(confirmBtn)confirmBtn.disabled = true;
+  request('offboarding', body).then(result => {
+    if(!result.ok){ notify(result.message||'Error en la confirmación.',true); return; }
+    offboardingReport(result, person, reason);
+    // No conservar el documento/teléfono del titular en memoria tras la liberación.
+    S.offboarding = {results:[], person:null, lockers:[], selected:[]};
+  }).catch(e=>{ notify(e.message||'Error inesperado.',true); })
+    .finally(()=>{ if(confirmBtn)confirmBtn.disabled = false; });
+}
+
+function offboardingReport(result, person, reason){
+  const r = result.report || {};
+  const items = arr => (arr && arr.length) ? `<ul>${arr.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="offboarding-empty">Ninguno.</p>';
+  const node = el('offboardingResult');
+  if(!node)return;
+  node.innerHTML = `<div class="offboarding-report">
+    <h2>Informe de salida de personal</h2>
+    <div class="offboarding-report-grid">
+      <div><span>Colaborador</span><strong>${esc(r.person || (person && person.display_name) || '')}</strong></div>
+      <div><span>Departamento</span><strong>${esc(r.department || '')}</strong></div>
+      <div><span>Fecha</span><strong>${esc(r.date || '')}</strong></div>
+      <div><span>Responsable</span><strong>${esc(r.by || '')}</strong></div>
+      <div><span>Motivo</span><strong>${esc(reason || '')}</strong></div>
+      <div><span>Lockers encontrados</span><strong>${esc(String(r.found ?? 0))}</strong></div>
+      <div><span>Lockers liberados</span><strong>${esc(String(r.released ?? 0))}</strong></div>
+      <div><span>Lockers no procesados</span><strong>${esc(String(r.notProcessed ?? 0))}</strong></div>
+    </div>
+    <h3>Lockers liberados</h3>${items(r.releasedLockers)}
+    <h3>Lockers no procesados y motivos</h3>${items(r.notProcessedDetails && r.notProcessedDetails.length ? r.notProcessedDetails : r.errorMessages)}
+    <div class="offboarding-actions"><button type="button" class="btn btn-primary offboarding-print" data-action="offboarding-print">${icon('printer')} Imprimir informe</button></div>
+  </div>`;
+  node.classList.remove('hidden');
+  node.scrollIntoView({behavior:'smooth',block:'nearest'});
+  announce('Informe de salida generado');
 }
 
 function offboardingCancel(){
-  close(); render(); notify('Operación cancelada.');
+  S.offboarding = null; close(); render(); notify('Operación cancelada.');
 }
 
 /** Cambiar contraseña desde el perfil.
@@ -759,27 +801,8 @@ function changePassword(){
   .catch(e => { notify(e.message||'Error inesperado.',true); });
 }
 
-/** Cerrar sesión forzada (revoca todas las sesiones del usuario). */
-function forceLogout(){
-  if(!confirm('¿Seguro deseas cerrar sesión y revocar todas las sesiones activas?')){ return; }
-  fetch('api.php?resource=users&action=force-logout', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-    body: JSON.stringify({})
-  })
-  .then(r => r.ok ? r.json() : { ok: false, message: 'Error de red' })
-  .then(data => {
-    if(data.ok){
-      notify(data.message||'Sesiones revocadas.',false);
-      window.location.href = 'login.php';
-    }else{
-      notify(data.message||'Error al cerrar sesión.',true);
-    }
-  })
-  .catch(e => { notify(e.message||'Error inesperado.',true); });
-}
 document.addEventListener('click',e=>{const nav=e.target.closest('[data-page]');if(nav){go(nav.dataset.page);return}const b=e.target.closest('[data-action]');if(b){handle(b.dataset.action,b.dataset.id||'');return}if(e.target.id==='overlay')close()});
+document.addEventListener('change',e=>{if(e.target?.classList?.contains('offboarding-locker-check'))offboardingToggle(e.target)});
 document.addEventListener('input',e=>{
   const t=e.target;
   if(t.id!=='searchInput'&&t.id!=='historySearch')return;

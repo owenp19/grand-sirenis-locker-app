@@ -302,6 +302,76 @@
   box-shadow: var(--shadow-sm);
 }
 
+/* Selección, motivo y observaciones ---------------------------------------- */
+.offboarding-person-copy small { color: var(--color-text-muted); font-size: var(--text-xs); }
+.offboarding-page .results-list .result-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+.offboarding-page .results-list .result-item small { color: var(--color-text-muted); font-size: var(--text-xs); }
+.offboarding-locker-list { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+.offboarding-locker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+.offboarding-locker-check { width: 16px; height: 16px; accent-color: var(--color-primary); }
+.offboarding-locker span { flex: 1; color: var(--color-text); font-size: var(--text-sm); }
+.offboarding-locker small { color: var(--color-text-muted); font-size: var(--text-xs); }
+.offboarding-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
+.offboarding-form-grid > div { display: grid; gap: var(--space-2); align-content: start; }
+.offboarding-input {
+  width: 100%;
+  min-height: 46px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+.offboarding-input:focus-visible { outline: none; border-color: var(--color-primary); box-shadow: var(--focus-ring); }
+textarea.offboarding-input { min-height: 88px; resize: vertical; }
+
+/* Detalle del informe ------------------------------------------------------ */
+.offboarding-report h2 { margin: 0 0 var(--space-4); font-size: var(--text-lg); }
+.offboarding-report h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--text-sm); }
+.offboarding-report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.offboarding-report-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.offboarding-report-grid span { color: var(--color-text-muted); font-size: var(--text-xs); }
+.offboarding-report-grid strong { color: var(--color-text); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.offboarding-report ul { margin: 0; padding-left: var(--space-5); }
+.offboarding-report li { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.offboarding-empty { color: var(--color-text-muted); font-size: var(--text-sm); }
+
+/* Impresión del informe ---------------------------------------------------- */
+@media print {
+  body * { visibility: hidden !important; }
+  .offboarding-result, .offboarding-result * { visibility: visible !important; }
+  .offboarding-result { position: absolute; top: 0; left: 0; width: 100%; border: 0; box-shadow: none; background: #fff; }
+  .offboarding-result .offboarding-print { display: none !important; }
+}
+
 /* Responsive --------------------------------------------------------------- */
 @media (max-width: 760px) {
   .offboarding-hero { flex-direction: column; align-items: flex-start; padding: var(--space-6); }
@@ -310,6 +380,7 @@
   .offboarding-search-row { flex-direction: column; align-items: stretch; }
   .offboarding-search-row .btn { width: 100%; }
   .offboarding-summary { grid-template-columns: 1fr; }
+  .offboarding-form-grid, .offboarding-report-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
   .offboarding-person { flex-wrap: wrap; }

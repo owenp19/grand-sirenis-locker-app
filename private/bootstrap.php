@@ -57,27 +57,31 @@ function current_user(): ?array {
     // Expiración por inactividad (4 h) y expiración absoluta de la sesión (12 h).
     $started = (int) ($_SESSION['started_at'] ?? $now);
     if ($started > 0 && ($now - $started) > 12 * 3600) {
-        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at']);
+        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
         return null;
     }
     if (($now - (int) ($_SESSION['last_seen'] ?? 0)) > 4 * 3600) {
-        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at']);
+        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
         return null;
     }
-    // Verificar que la cuenta sigue activa en MySQL
+    // Verificar en MySQL que la cuenta sigue activa y que la versión de sesión no cambió.
     $sessionUser = $_SESSION['user'];
     try {
-        $q = db()->prepare('SELECT active FROM users WHERE id = ? LIMIT 1');
+        $q = db()->prepare('SELECT active, session_version FROM users WHERE id = ? LIMIT 1');
         $q->execute([(int) ($sessionUser['id'] ?? 0)]);
         $row = $q->fetch();
-        if (!$row || $row['active'] !== 1) {
-            // Cuenta desactivada: invalidar sesión
-            unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at']);
+        $activeOk = $row && (int) ($row['active'] ?? 0) === 1;
+        $version = (int) ($sessionUser['session_version'] ?? 0);
+        $versionOk = $row && $version > 0 && $version === (int) ($row['session_version'] ?? 0);
+        if (!$activeOk || !$versionOk) {
+            unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
             return null;
         }
     } catch (Throwable $e) {
-        // Si falla MySQL, mantener sesión activa por precaución
+        // Fail-closed: sin MySQL no se puede garantizar que la cuenta siga válida.
         error_log('User active check error: ' . $e->getMessage());
+        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
+        return null;
     }
     $_SESSION['last_seen'] = $now;
     return $_SESSION['user'];
@@ -98,7 +102,7 @@ function is_admin(): bool {
         $role = $q->fetchColumn();
         if (!is_string($role) || $role === '') {
             // La cuenta ya no existe: se invalida la sesión.
-            unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at']);
+            unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
             return $resolved = false;
         }
         $_SESSION['user']['role'] = $role;
@@ -106,7 +110,7 @@ function is_admin(): bool {
     } catch (Throwable $e) {
         // Fail-closed: si no se puede verificar MySQL, no conceder privilegios.
         error_log('LockerFlow role check: ' . $e->getMessage());
-        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at']);
+        unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
         return $resolved = false;
     }
 }
@@ -141,11 +145,19 @@ function safe_user_agent(): bool {
     return $ip === '127.0.0.1' || $ip === '::1';
 }
 
-/** Revoca todas las sesiones activas del usuario identificado por $userId. */
+/** Revoca las sesiones previas incrementando session_version; conserva la sesión actual del usuario. */
 function revoke_user_sessions(int $userId): bool {
+    if ($userId <= 0) return false;
     try {
-        db()->prepare('UPDATE sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL')
-            ->execute([$userId]);
+        $db = db();
+        $db->prepare('UPDATE users SET session_version = session_version + 1 WHERE id = ?')->execute([$userId]);
+        $q = $db->prepare('SELECT session_version FROM users WHERE id = ? LIMIT 1');
+        $q->execute([$userId]);
+        $version = $q->fetchColumn();
+        if ($version === false) return false;
+        if (isset($_SESSION['user']) && (int) ($_SESSION['user']['id'] ?? 0) === $userId) {
+            $_SESSION['user']['session_version'] = (int) $version;
+        }
         return true;
     } catch (Throwable $e) {
         error_log('Revoke sessions error: ' . $e->getMessage());
@@ -156,15 +168,7 @@ function revoke_user_sessions(int $userId): bool {
 /** Fuerza el cierre de sesión del usuario actual (regenera ID y borra datos). */
 function force_logout(): void {
     session_regenerate_id(true);
-    unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['csrf']);
-    // Marcar sesiones revocadas en BD si la tabla existe
-    try {
-        db()->prepare('UPDATE sessions SET revoked_at = NOW() WHERE user_id = (SELECT id FROM users WHERE username = ?) AND revoked_at IS NULL')
-            ->execute([$_SESSION['username'] ?? '']);
-    } catch (Throwable $e) {
-        // Tabla sessions puede no existir; no detener el logout
-        error_log('Force logout session mark error: ' . $e->getMessage());
-    }
+    unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version'], $_SESSION['csrf']);
     header('Location: login.php');
     exit;
 }

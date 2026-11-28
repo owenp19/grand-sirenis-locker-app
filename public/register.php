@@ -28,7 +28,7 @@ try {
     }
 } catch (Throwable $e) {
     error_log('LockerFlow register connection: ' . $e->getMessage());
-    $error = 'No se pudo verificar la base de datos. En una instalación nueva importa db/schema.sql; si ya usabas LockerFlow, importa db/migrations/001_roles_usuarios.sql.';
+    $error = 'No se pudo verificar la base de datos. En una instalación nueva importa db/schema.sql; si ya usabas LockerFlow, ejecuta las migraciones pendientes en db/migrations/.';
 }
 
 if ($ready && !$allowed) {
@@ -72,9 +72,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
                 $insert->execute([$username, $name, password_hash($password, PASSWORD_DEFAULT), $assignedRole]);
                 if ($initial) {
                     $newId = (int) $pdo->lastInsertId();
+                    $vq = $pdo->prepare('SELECT session_version FROM users WHERE id = ?');
+                    $vq->execute([$newId]);
+                    $version = (int) $vq->fetchColumn();
                     session_regenerate_id(true);
                     unset($_SESSION['csrf']);
-                    $_SESSION['user'] = ['id' => $newId, 'username' => $username, 'name' => $name, 'role' => 'administrador'];
+                    $_SESSION['user'] = ['id' => $newId, 'username' => $username, 'name' => $name, 'role' => 'administrador', 'session_version' => $version > 0 ? $version : 1];
                     $_SESSION['last_seen'] = time();
                     $_SESSION['started_at'] = time();
                     header('Location: index.php'); exit;
@@ -88,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
                 if ($e instanceof PDOException && (string) $e->getCode() === '23000') {
                     $error = 'Ese nombre de usuario ya existe. Elige otro.';
                 } elseif ($e instanceof PDOException && $e->getCode() === '42S22') {
-                    $error = 'Falta actualizar la tabla de usuarios. Ejecuta db/migrations/001_roles_usuarios.sql.';
+                    $error = 'Falta actualizar la tabla de usuarios. Ejecuta las migraciones pendientes en db/migrations/.';
                 } else {
                     $error = 'No se pudo crear el usuario. Verifica los permisos y vuelve a intentar.';
                 }
