@@ -203,23 +203,39 @@ function force_logout(): void {
  */
 function throttle_mutate(callable $fn): mixed {
     $dir = __DIR__ . '/runtime';
-    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return null;
-    $handle = @fopen($dir . '/login-throttle.json', 'c+');
-    if ($handle === false) return null;
+    $file = $dir . '/login-throttle.json';
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+        throw new RuntimeException('No se pudo preparar el almacenamiento del limitador de acceso.');
+    }
+    $handle = @fopen($file, 'c+');
+    if ($handle === false) {
+        throw new RuntimeException('No se pudo abrir el almacenamiento del limitador de acceso.');
+    }
     try {
-        if (!flock($handle, LOCK_EX)) return null;
+        if (!flock($handle, LOCK_EX)) {
+            throw new RuntimeException('No se pudo bloquear el limitador de acceso.');
+        }
         $raw = stream_get_contents($handle);
-        $data = json_decode((string) $raw, true);
+        if ($raw === false) {
+            throw new RuntimeException('No se pudo leer el limitador de acceso.');
+        }
+        $data = json_decode($raw, true);
         if (!is_array($data)) $data = [];
         $now = time();
         foreach ($data as $key => $entry) {
             if (!is_array($entry) || ($now - (int) ($entry['t'] ?? 0)) > 86400) unset($data[$key]);
         }
         $result = $fn($data, $now);
-        ftruncate($handle, 0);
-        rewind($handle);
-        fwrite($handle, (string) json_encode($data));
-        fflush($handle);
+        if (!is_array($result)) {
+            throw new RuntimeException('Respuesta inválida del limitador de acceso.');
+        }
+        $payload = json_encode($data);
+        if ($payload === false) {
+            throw new RuntimeException('No se pudo serializar el limitador de acceso.');
+        }
+        if (!ftruncate($handle, 0) || rewind($handle) === false || fwrite($handle, $payload) === false || !fflush($handle)) {
+            throw new RuntimeException('No se pudo escribir el limitador de acceso.');
+        }
         return $result[1] ?? null;
     } finally {
         flock($handle, LOCK_UN);

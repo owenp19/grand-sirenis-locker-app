@@ -6,6 +6,7 @@ Bitácora de movimientos (`#history`): historial de asignaciones, liberaciones, 
 ## Archivos
 - `public/assets/js/app.js` — `movementsPage()`, `filterControls('history')`, `pager()`.
 - `public/assets/css/management.css` — hero, toolbar, panel y timeline.
+- `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=history`, límite 10000) usando plantilla privada `private/templates/bitacora_movimientos.xlsx`.
 
 ## UI (2026-11-25)
 - Hero navy con chips: total de registros, coincidencias y orden cronológico.

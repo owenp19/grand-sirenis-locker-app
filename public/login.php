@@ -12,13 +12,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_valid((string) ($_POST['csrf'] ?? ''))) {
         $error = 'El formulario venció. Actualiza la página e inténtalo otra vez.';
     } else {
-        $wait = login_throttle_wait($username);
-        if ($wait > 0) {
-            $error = 'Demasiados intentos fallidos. Inténtalo de nuevo en ' . max(1, (int) ceil($wait / 60)) . ' minuto(s).';
-        } elseif ($username === '' || $password === '' || strlen($username) > 60 || strlen($password) > 512) {
-            $error = 'Introduce un usuario y una contraseña válidos.';
-        } else {
-            try {
+        try {
+            $wait = login_throttle_wait($username);
+            if ($wait > 0) {
+                $error = 'Demasiados intentos fallidos. Inténtalo de nuevo en ' . max(1, (int) ceil($wait / 60)) . ' minuto(s).';
+            } elseif ($username === '' || $password === '' || strlen($username) > 60 || strlen($password) > 512) {
+                $error = 'Introduce un usuario y una contraseña válidos.';
+            } else {
                 $q = db()->prepare('SELECT id, username, display_name, password_hash, role, active, session_version FROM users WHERE username = ? LIMIT 1');
                 $q->execute([$username]);
                 $account = $q->fetch();
@@ -43,12 +43,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 login_throttle_fail($username);
                 $error = 'Usuario o contraseña incorrectos.';
-            } catch (Throwable $e) {
-                error_log('LockerFlow login: ' . $e->getMessage());
-                $error = $e instanceof PDOException && $e->getCode() === '42S22'
-                    ? 'Falta actualizar la base de datos. Ejecuta las migraciones pendientes en db/migrations/.'
-                    : 'No se pudo consultar MySQL. Verifica que esté activo y configurado.';
             }
+        } catch (RuntimeException $e) {
+            http_response_code(503);
+            error_log('LockerFlow login throttle: ' . $e->getMessage());
+            $error = 'No se puede validar el acceso en este momento. Inténtalo más tarde.';
+        } catch (Throwable $e) {
+            error_log('LockerFlow login: ' . $e->getMessage());
+            $error = $e instanceof PDOException && $e->getCode() === '42S22'
+                ? 'Falta actualizar la base de datos. Ejecuta las migraciones pendientes en db/migrations/.'
+                : 'No se pudo consultar MySQL. Verifica que esté activo y configurado.';
         }
     }
 }

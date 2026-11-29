@@ -321,7 +321,7 @@ function movementsPage(){
       </div>
       ${show.length?`<div class="history-list">${show.map(e=>`<article class="history-item"><span class="history-item-icon" aria-hidden="true">${icon(typeIcons[e.type]||'history')}</span><div class="history-item-body"><div class="history-item-top"><h3>${esc(e.type)}</h3><span class="history-locker">${esc(e.locker)}</span></div><p>${esc(e.description)}</p><small>${icon('clock')} ${fmtTime(e.at)} <span class="history-dot" aria-hidden="true"></span> Responsable: ${esc(e.by)}</small></div></article>`).join('')}</div>`:`<div class="empty"><span class="empty-icon">${icon('history')}</span>No hay movimientos que coincidan con esta búsqueda.<br>Los registros históricos previos al sistema no se inventan.</div>`}${S.historyHasMore?`<div class="history-more">${button('historyMore','Cargar 20 más','btn btn-sm','','chevron-down')}</div>`:''}${pager(filtered.length,per)}
     </section>
-    <p class="subtext history-note">Los movimientos se cargan por páginas de 20. La exportación CSV incluye hasta 50 000 registros, del más reciente al más antiguo.</p>
+    <p class="subtext history-note">Los movimientos se cargan por páginas de 20. La exportación Excel incluye los registros actuales; si el historial supera 10 000 movimientos, deberá exportarse por periodos.</p>
   </div>`;
 }
 function issuesPage(){

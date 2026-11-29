@@ -6,6 +6,7 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 ## Archivos
 - `public/assets/js/app.js` — `lockersManagement()`, `tableLockers()`, `tablePeople()`, `filterControls()`.
 - `public/assets/css/management.css` — hero, chips, tabs tipo pill y tabla.
+- `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=inventory`) usando plantilla privada `private/templates/gestion_lockers.xlsx`; backup JSON intacto.
 
 ## UI (2026-11-25)
 - Hero navy con contadores: total de lockers, disponibles y no disponibles.
@@ -30,6 +31,9 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 
 ## Corrección transfer (2026-11-29)
 - `public/api.php` rama `transfer`: ahora transfiere `document` y `phone` al destino y los limpia en origen (`document=NULL, phone=NULL`), conservando bloqueo ordenado, transacción, validación origen Asignado/destino Disponible, historial `Traslado` y snapshots.
+
+## Corrección reconcile (2026-11-29)
+- `public/api.php` rama `reconcile`: al retirar titular (estado distinto de `Asignado`) limpia también `document=NULL, phone=NULL`; si conserva/valida `Asignado` no toca datos personales. Transacción, rollback e historial intactos.
 - Verificado con integración real (login/API/DB, datos ficticios 1-01→1-02): destino recibió datos completos incl. document/phone; origen quedó sin datos personales actuales y estado Disponible; movimiento conservado. Traslado a ocupado devolvió 409. Rollback con trigger `BEFORE INSERT movements` + `ROLLBACK_XFER` devolvió 503 y dejó ambos lockers intactos. Concurrencia paralela: 200+409, 1 movimiento, sin inconsistencia.
 
 ## Pruebas aisladas (2026-11-29)

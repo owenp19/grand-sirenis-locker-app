@@ -337,7 +337,7 @@ function do_action(PDO $db, array $user, string $action, array $d): array {
                 if (!$date || (int)$l['date_invalid']===1) fail('La fecha del titular no está validada. Corrige con soporte antes de activar.');
                 $db->prepare('UPDATE lockers SET status=?,reason=? WHERE id=?')->execute([$new,$notes,$id]);
             } else {
-                $db->prepare('UPDATE lockers SET status=?,previous_owner=COALESCE(NULLIF(person_name,\'\'),previous_owner),person_name=NULL,department=NULL,supervisor=NULL,condition_label=NULL,assigned_date=NULL,delivered_by=NULL,date_invalid=0,reason=? WHERE id=?')
+                $db->prepare('UPDATE lockers SET status=?,previous_owner=COALESCE(NULLIF(person_name,\'\'),previous_owner),person_name=NULL,document=NULL,phone=NULL,department=NULL,supervisor=NULL,condition_label=NULL,assigned_date=NULL,delivered_by=NULL,date_invalid=0,reason=? WHERE id=?')
                     ->execute([$new,$notes,$id]);
             }
             $after=get_lock($db,$id);

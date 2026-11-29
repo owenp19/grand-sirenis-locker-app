@@ -43,8 +43,8 @@ function Read-ZipNames([string]$ZipPath) {
     finally { $archive.Dispose() }
 }
 
-$allowedRoots = @('public','private','db')
-$allowedFiles = @('.htaccess','README.md','docs/deploy.md','.env.example')
+$allowedRoots = @('public','private','db','vendor')
+$allowedFiles = @('.htaccess','README.md','docs/deploy.md','.env.example','composer.json','composer.lock')
 $candidates = New-Object System.Collections.Generic.List[string]
 foreach ($f in $allowedFiles) {
     if (Test-Path -LiteralPath (Join-Path $root $f)) { $candidates.Add(($f -replace '\\','/')) }
@@ -62,7 +62,7 @@ $allowed = @($candidates | Where-Object { -not (Test-ForbiddenEntry $_) } | Sort
 if ($allowed.Count -eq 0) { throw 'No se encontraron archivos incluibles; revisa el repositorio.' }
 
 # Verificación rápida de recursos críticos
-$required = @('public/index.php','public/api.php','public/login.php','private/bootstrap.php','private/config.php','db/schema.sql','.htaccess')
+$required = @('public/index.php','public/api.php','public/login.php','private/bootstrap.php','private/config.php','private/export_excel.php','private/templates/gestion_lockers.xlsx','private/templates/bitacora_movimientos.xlsx','vendor/autoload.php','db/schema.sql','.htaccess')
 $missing = @($required | Where-Object { $_ -notin $allowed })
 if ($missing.Count -gt 0) { throw 'Faltan archivos críticos en el paquete: ' + ($missing -join ', ') }
 
@@ -94,11 +94,13 @@ try {
         @{ Name='db-password'; Regex='(?i)\bDB_PASSWORD\s*=\s*(?!REEMPLAZAR|CAMBIAR|cambia_|TU_|<|example|\$|CLAVE_SEGURA|""|'')["'']?[^\s"'']+' },
         @{ Name='generic-secret'; Regex='(?i)\b(api[_-]?key|secret|token|password)\b\s*[:=]\s*["''][^"'']{8,}["'']' }
     )
+    $safeSecretFiles = @('vendor/composer/installed.json','vendor/composer/installed.php','composer.lock')
     $extensions = @('.php', '.js', '.css', '.html', '.htm', '.md', '.json', '.sql', '.txt', '.example', '.webmanifest', '.yml', '.yaml')
     $hits = @()
     foreach ($file in Get-ChildItem -LiteralPath $stage -Recurse -File -Force) {
         if ($file.Extension -notin $extensions) { continue }
         $relative = ($file.FullName.Substring($stage.Length + 1) -replace '\\','/')
+        if ($safeSecretFiles -contains $relative) { continue }
         $lines = @(Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue)
         for ($i = 0; $i -lt $lines.Count; $i++) {
             $line = $lines[$i]

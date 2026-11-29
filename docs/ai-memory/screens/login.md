@@ -38,6 +38,7 @@ Pantalla de inicio de sesión. Permite al usuario autenticarse con usuario y con
 - Funcional, con validación CSRF, throttling de intentos, password_verify
 - Redirige a index.php si `current_user()` existe
 - GET param `created` muestra mensaje de éxito
+- Limitador de login fail-closed: si `private/runtime/login-throttle.json` no se puede preparar/abrir/bloquear/leer/escribir, responde 503 con mensaje genérico (sin bypass de intentos).
 
 ## 6. Decisiones visuales
 - Paleta arena + oro: `--a-ink` #2B2620, `--a-gold` var(--brand-gold) #A5832E
