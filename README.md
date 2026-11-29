@@ -1,294 +1,166 @@
-# Grand Sirenis Locker App · Gestión local de lockers para hotel
+# Grand Sirenis Locker App
 
-Aplicación local, ligera y segura para gestionar los lockers (casilleros) de los colaboradores de un hotel: dashboard, inventario (156 lockers), asignación, liberación, traslado, colaboradores, movimientos, incidencias y exportación CSV/JSON. Con autenticación por roles (administrador / operador) y PWA instalable. Sin frameworks pesados (no Laravel, React, Angular, Vue ni Electron).
+Aplicación local, ligera y segura para gestionar lockers de colaboradores de hotel: dashboard operativo, inventario (156 lockers), asignación/liberación/traslado, colaboradores, bitácora, incidencias, salida de personal, actas de asignación y exportaciones. Funciona con PHP + MariaDB/MySQL, frontend vanilla y PWA instalable.
 
 <p align="center">
   <img src="public/assets/image/grand-sirenis-locker-app-logo-white.png" alt="Grand Sirenis Locker App" width="200">
 </p>
 
-<div align="center">
-  <img
-    src="public/assets/image/grand-sirenis-locker-app-hero-page.png"
-    alt="Pantallazo 1 - Dashboard"
-    width="44%"
-    style="max-width: 240px; vertical-align: top; margin: 0 8px;"
-  />
-  <img
-    src="public/assets/image/grand-sirenis-locker-app-login-page.png"
-    alt="Pantallazo 2 - Login"
-    width="44%"
-    style="max-width: 240px; vertical-align: top; margin: 0 8px;"
-  />
-  <img
-    src="public/assets/image/grand-sirenis-locker-app-dashboard.png"
-    alt="Pantallazo 3 - Icono"
-    width="44%"
-    style="max-width: 240px; vertical-align: top; margin: 0 8px;"
-  />
-</div>
+## 1. Descripción
 
----
+Grand Sirenis Locker App centraliza la operación administrativa de casilleros. Permite consultar ocupación, gestionar asignaciones, registrar movimientos con auditoría, atender lockers que requieren intervención y generar actas/exportaciones para uso operativo. Está pensada para ejecución local o intranet privada (XAMPP/servidor interno), no para exposición pública directa.
 
-## Funcionalidades
+## 2. Tecnologías
 
-- **Dashboard:** indicadores de ocupación, distribución por bloque, actividad reciente y accesos rápidos.
-- **Gestión de lockers:** inventario de 156 casilleros, filtros por estado y bloque, asignación, liberación, traslado y edición de asignaciones.
-- **Colaboradores:** consulta de lockers asignados por persona con búsqueda.
-- **Movimientos:** bitácora cronológica de operaciones con búsqueda y filtros.
-- **Incidencias:** detección y reconciliación de inconsistencias de datos.
-- **Salida de personal:** liberación de todos los lockers de un colaborador (solo administrador).
-- **Configuración:** preferencias locales de la sesión y sincronización manual.
-- **Exportación:** CSV del inventario y los movimientos, y respaldo JSON completo para administradores.
-- **Acta de asignación:** generación e impresión del acta de locker desde el navegador.
-- **Navegación adaptable:** barra lateral en escritorio y menú desplegable en tablet y móvil.
-- **PWA:** instalación en el equipo y caché de recursos estáticos para uso sin conexión.
+| Capa | Tecnología | Versión / nota verificable |
+|---|---|---|
+| Backend | PHP 8.2, PDO `pdo_mysql` | `composer.json` requiere PHP implícito por entorno; proyecto probado en PHP 8.2.12 |
+| Base de datos | MariaDB / MySQL, InnoDB, utf8mb4 | MariaDB 10.4.32 en entorno local; compatible MySQL 8+ |
+| Frontend | HTML5, CSS3, JavaScript vanilla | Sin frameworks frontend |
+| PWA | Manifest + Service Worker | `public/manifest.webmanifest`, `public/sw.js` |
+| Exportación Excel | PhpSpreadsheet | `composer.json`: `phpoffice/phpspreadsheet:^5.12` |
+| Pruebas E2E | Playwright | `package.json`: `@playwright/test:^1.65.1` |
+| Iconos / tipografía | Lucide sprite local, Roboto WOFF2 local | `public/assets/icons/`, `public/assets/fonts/` |
 
----
-
-## Tecnologías
-
-### Frontend y PWA
-
-[![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=for-the-badge&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/HTML)
-[![CSS3](https://img.shields.io/badge/CSS3-1572B6?style=for-the-badge&logo=css3&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/CSS)
-[![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
-[![PWA](https://img.shields.io/badge/PWA-000000?style=for-the-badge&logo=google-chrome&logoColor=white)](https://web.dev/progressive-web-apps/)
-[![Playwright](https://img.shields.io/badge/Playwright-28A345?style=for-the-badge&logo=playwright&logoColor=white)](https://playwright.dev)
-
-### Backend y base de datos
-
-[![PHP](https://img.shields.io/badge/PHP-777BB4?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net)
-[![MariaDB](https://img.shields.io/badge/MariaDB-00354B?style=for-the-badge&logo=mariadb&logoColor=white)](https://mariadb.org)
-[![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=for-the-badge&logo=mysql&logoColor=white)](https://www.mysql.com)
-[![PDO](https://img.shields.io/badge/PDO-60A838?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net/manual/en/book.pdo.php)
-
-### Herramientas
-
-[![Git](https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white)](https://git-scm.com)
-[![XAMPP](https://img.shields.io/badge/XAMPP-FB7A24?style=for-the-badge&logo=xampp&logoColor=white)](https://www.apachefriends.org)
-[![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://www.microsoft.com/windows)
-
----
-
-## Stack tecnológico
-
-| Capa                | Tecnología                                                                    | Versión                    |
-| ------------------- | ----------------------------------------------------------------------------- | -------------------------- |
-| **Frontend**        | HTML5, CSS3, JavaScript vanilla (sin frameworks)                              | ES6+                       |
-| **Backend**         | PHP 8.2 (CLI, sin framework, consultas preparadas PDO)                        | 8.2.12                     |
-| **Base de datos**   | MariaDB / MySQL (InnoDB, utf8mb4)                                             | 10.4.32 / 8+               |
-| **Autenticación**   | Sesiones PHP (HttpOnly / SameSite=Lax), roles y CSRF                          | -                          |
-| **Servidor**        | Servidor integrado de PHP                                                     | `php -S 127.0.0.1:8000`    |
-| **PWA**             | Manifest + Service Worker (caché solo de assets estáticos)                    | -                          |
-| **Pruebas**         | Playwright (Chromium del sistema)                                             | -                          |
-| **Tipografía**      | Roboto variable autoalojada (WOFF2)                                           | -                          |
-| **Iconos**          | Lucide empaquetado como sprite SVG local                                      | -                          |
-| **Plataforma**      | Windows 10 (x64) + XAMPP para MySQL                                           | -                          |
-
----
-
-## Estructura del proyecto
+## 3. Arquitectura
 
 ```text
 Grand-Sirenis-Locker-app/
-  public/                      # Expuesto por el servidor PHP
-    index.php                  # Dashboard (SPA ligera, navegación por hash)
-    login.php                  # Inicio de sesión
-    register.php               # Registro de usuarios (restringido)
-    logout.php                 # Cierre de sesión (POST + CSRF)
-    setup.php                  # Redirige a register.php
-    api.php                    # Endpoint único: CRUD, auditoría y exportaciones
-    sw.js                      # Service Worker (PWA, caché de assets)
-    manifest.webmanifest       # Manifiesto PWA (instalable)
-    offline.html               # Página sin conexión
-    assets/
-      css/theme.css            # Tokens CSS y @font-face Roboto
-      css/app.css              # Estilos del dashboard
-      css/auth.css             # Estilos login y registro
-      css/components.css       # Componentes globales (botones, tablas, modales)
-      js/app.js                # Lógica del dashboard (render, filtros, modales, gráficos)
-      js/auth.js               # Mostrar/ocultar contraseña y validación
-      js/motion.js             # Precarga, revelado progresivo y animaciones
-      fonts/roboto-*.woff2     # Tipografía Roboto variable local
-      icons/lucide-sprite.svg  # Sprite de iconos Lucide (generado localmente)
-      image/                   # Logos, favicon e icono Windows
-  private/                     # No servido por php -S -t public
-    config.php                 # Conexión MySQL (lee variables de entorno / .env)
-    bootstrap.php              # PDO singleton, sesiones, CSRF, helpers de seguridad
-  db/                          # Esquema y migraciones
-    schema.sql                 # Creación de BD y tablas
-    seed.sql                   # 156 lockers originales (solo instalación nueva)
-    migrations/                # Migraciones versionadas
-  scripts/                     # Utilidades PowerShell y PHP
-    backup-database.ps1        # Respaldo SQL de la base de datos
-    setup-test-db.ps1          # Base de pruebas aislada
-    run-e2e.ps1                # Ejecuta las pruebas E2E de Playwright
-    inspect-users.php          # Lista usuarios de la BD (solo lectura)
-    reset-admin-user.php       # Restablece el administrador (contraseña por env/STDIN)
-  tests/
-    e2e/app.spec.js            # Pruebas E2E integrales
-    e2e/auth.spec.js           # Pruebas de autenticación
-    e2e/identity-verify.spec.js# Verificación de identidad visual y recursos estáticos
-  docs/                        # Documentación técnica
-    ARCHITECTURE.md            # Arquitectura y decisiones
-    DATABASE_SCHEMA.md         # Esquema de la base de datos
-    CHANGELOG.md               # Historial de cambios
-    BACKLOG.md                 # Tareas pendientes
-    SESSION_STATE.md           # Estado de la sesión de trabajo
-    DECISIONS.md               # Decisiones técnicas registradas
-    DIAGNOSTICO.md             # Diagnóstico inicial del proyecto
-    AI_WORKLOG.md              # Bitácora de trabajo asistido
-    ASSET_LICENSES.md          # Licencias de recursos visuales
+  public/                  # DocumentRoot: UI, API, PWA, assets
+    api.php                # Endpoint JSON/descargas (CSRF, auth, acciones)
+    index.php              # Dashboard SPA ligera por hash
+    login.php/register.php/logout.php
+    assets/                # css/, js/, icons/, fonts/, image/
+    sw.js, manifest.webmanifest, offline.html
+  private/                 # Fuera de public: config, bootstrap, export, templates
+    bootstrap.php          # PDO, sesión, CSRF, auth, helpers
+    export_excel.php       # Generación XLSX desde plantillas
+    templates/             # Plantillas XLSX privadas
+  db/
+    schema.sql             # Esquema base
+    seed.sql               # 156 lockers (solo instalación nueva)
+    migrations/            # 001-009 migraciones incrementales
+  docs/                    # Arquitectura, DB, deploy, decisiones, memorias AI
+  scripts/                 # Backup, setup test DB, E2E, empaquetado, utilidades
+  tests/e2e/               # Playwright specs
 ```
 
----
+Responsabilidades: `public/` expone UI/API; `private/` concentra lógica sensible y configuración; `db/` define esquema/migraciones; `scripts/` automatiza tareas locales/operativas.
 
-## Comandos principales
+## 4. Funcionalidades implementadas
 
-### Servidor de desarrollo (un solo comando)
+| Módulo | Funcionalidad real |
+|---|---|
+| Dashboard | KPIs accionables (Total, Asignados, Disponibles, Ocupación, Requieren atención, Movimientos), gráficas de ocupación/actividad/bloques, acciones rápidas. |
+| Gestión de lockers | Inventario 156 lockers, filtros por bloque/estado/búsqueda, paginación, detalle, asignar/liberar/trasladar/editar/estado físico/reconciliar. |
+| Requieren atención | Vista dentro de Gestión de lockers para estados `Sin llave`, `Dañado`, `Bloqueado`, `Revisión`; contador, resumen por condición, filtros y acción “Gestionar”. |
+| Historial por locker | Pestaña “Historial del locker” en detalle: movimientos paginados (`Cargar más`), incluye traslados origen/destino, sin PII/snapshots. |
+| Colaboradores | Vista de lockers asignados con búsqueda por colaborador/departamento/supervisor. |
+| Movimientos | Bitácora cronológica con búsqueda, paginación/carga incremental y exportación XLSX admin. |
+| Incidencias | Detección de inconsistencias y flujo de verificación/reconciliación. |
+| Salida de personal | Búsqueda de colaborador y liberación de lockers asociados; disponible para admin o usuario con permiso `offboarding.manage`. |
+| Certificados | Acta de asignación al asignar; reimpresión de acta para locker asignado (admin) usando la plantilla existente `public/assets/certificate.html`. |
+| Exportaciones | XLSX inventario e historial (admin, historial máx. 10000 filas por solicitud); respaldo JSON completo (admin). |
+| Configuración / Perfil / PWA | Preferencias locales, perfil/contraseña, instalación PWA, caché de assets estáticos, offline para shell estático. |
 
+## 5. Roles y permisos
+
+| Capacidad | Administrador | Operador |
+|---|---:|---:|
+| Ver dashboard/inventario/movimientos/incidencias | Sí | Sí |
+| Asignar/liberar/trasladar/editar/reconciliar/cambiar estado | Sí | Sí |
+| Salida de personal | Sí | Solo si `offboarding_manage=1` en BD |
+| Crear usuarios | Sí | No |
+| Exportar inventario/historial XLSX | Sí | No |
+| Exportar respaldo JSON | Sí | No |
+| Generar/reimprimir acta de asignación | Sí | No |
+
+La autorización se valida en PHP; la UI oculta acciones, pero no es la fuente de seguridad.
+
+## 6. Seguridad
+
+- **Autenticación:** sesiones PHP, `password_hash`/`password_verify`, regeneración de sesión, cookies `HttpOnly`, `SameSite=Lax`, `Secure` cuando HTTPS.
+- **CSRF:** token en formularios y cabecera `X-CSRF-Token` para operaciones API.
+- **Autorización:** checks de rol/permiso en backend (`is_admin()`, `can_manage_offboarding()`).
+- **SQL seguro:** PDO con consultas preparadas y `EMULATE_PREPARES=false`.
+- **Cabeceras:** CSP, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`.
+- **PII:** documentos/teléfonos no se exponen en URLs públicas; acta se genera con datos de asignación autorizada; exportaciones sensibles limitadas a admin.
+- **Auditoría:** tabla `movements` con actor, detalle y snapshots before/after; triggers de inmutabilidad según migraciones.
+
+## 7. Instalación local
+
+### Requisitos
+- PHP 8.2+ con `pdo_mysql`, `mbstring`, `json`, `zip`.
+- MariaDB 10.4+ / MySQL 8+.
+- Composer (para PhpSpreadsheet).
+- Node.js/npm solo si ejecutarás pruebas E2E o scripts de iconos.
+
+### Pasos
+1. Clonar repo y ubicar `public/` como DocumentRoot o usar servidor PHP integrado.
+2. Instalar dependencias PHP:
+   ```powershell
+   composer install
+   ```
+3. Copiar `.env.example` a `.env` y configurar `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `TIME_ZONE`.
+4. Crear BD e importar esquema:
+   ```sql
+   -- instalación nueva
+   SOURCE db/schema.sql;
+   SOURCE db/seed.sql; -- solo instalación nueva, 156 lockers
+   ```
+5. Iniciar servidor local:
+   ```powershell
+   .\iniciar-servidor.bat
+   # o
+   php -S 127.0.0.1:8000 -t public
+   ```
+6. Abrir `http://127.0.0.1:8000/register.php` desde localhost para crear el primer administrador (solo cuando no hay usuarios). Luego usar `login.php`.
+
+## 8. Base de datos
+
+- **Esquema base:** `db/schema.sql`.
+- **Seed:** `db/seed.sql` contiene 156 lockers; usar solo en instalación nueva.
+- **Migraciones:** `db/migrations/001_roles_usuarios.sql` a `009_users_offboarding_permission.sql`. Aplicar en orden en instalaciones existentes.
+- **Precaución:** no ejecutar `seed.sql` sobre una BD con datos reales. Hacer respaldo antes de migrar.
+
+Backup local:
 ```powershell
-# Desde la raíz del proyecto
-.\iniciar-servidor.bat
-
-# O manualmente con PHP de XAMPP
-& "C:\xampp\php\php.exe" -S 127.0.0.1:8000 -t public
-```
-
-El servidor atiende solo la carpeta `public/`. MySQL debe estar encendido por separado (XAMPP). Abre **http://127.0.0.1:8000/** (Welcome Page).
-
-### Pruebas E2E (base aislada)
-
-```powershell
-# Recrea la base de pruebas, arranca PHP en el 8001 y ejecuta Playwright
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-e2e.ps1
-```
-
-La suite ejecuta pruebas contra la base de pruebas aislada (datos sintéticos). No toca la base de desarrollo ni datos reales.
-
-### Respaldo de base de datos
-
-```powershell
-# Exporta la base de datos a storage/backups/ con fecha
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-database.ps1
 ```
 
-Obligatorio antes de cualquier operación sobre la base de datos real.
+## 9. PWA
 
-### Utilidades PHP
+- Instalable mediante `manifest.webmanifest` e iconos en `public/icons/`.
+- Service Worker (`public/sw.js`) cachea shell/assets estáticos; rutas dinámicas/API se manejan con red y no se exponen como datos offline.
+- `offline.html` cubre navegación sin conexión para shell.
+- Tras cambios de PWA, puede requerirse recarga/actualización del Service Worker.
+
+## 10. Pruebas
+
+Comandos disponibles (ejecutar según entorno):
 
 ```powershell
-# Listar usuarios actuales (solo lectura)
-C:\xampp\php\php.exe scripts/inspect-users.php
-
-# Restablecer el administrador (contraseña por variable de entorno o STDIN, nunca en código)
-$env:LOCKERFLOW_RESET_PASSWORD = 'tu_contraseña_segura'
-C:\xampp\php\php.exe scripts/reset-admin-user.php --user=tu_usuario --role=administrador
+npm run test:static
+npm run test:e2e:isolated
+php -l public/api.php
+node --check public/assets/js/app.js
 ```
 
----
+`test:e2e:isolated` usa base aislada mediante `scripts/setup-test-db.ps1` y `scripts/run-e2e.ps1`. No se incluyen resultados de pruebas en este README porque dependen del entorno y no fueron ejecutados en esta actualización.
 
-## Requisitos del entorno
+## 11. Despliegue en Hostinger / producción
 
-| Herramienta     | Versión                    | Uso                            |
-| --------------- | -------------------------- | ------------------------------ |
-| PHP             | 8.2.12 (con pdo, pdo_mysql, session) | Backend y servidor integrado |
-| MariaDB / MySQL | 10.4.32 / 8+               | Base de datos (localhost:3306) |
-| Node.js         | 26.13.0 / npm 11.19.1      | Pruebas E2E con Playwright     |
-| Git             | 2.54.0                     | Control de versiones           |
-| Navegador       | Chrome o Edge (sistema)    | Playwright y uso diario        |
+Resumen: usar DocumentRoot a `public/`, mantener `private/`, `db/`, `.env`, backups y scripts fuera del webroot público; habilitar HTTPS, PHP 8.2+ y extensiones requeridas; aplicar migraciones antes de exponer. Ver guía detallada: [`docs/deploy.md`](docs/deploy.md).
 
----
+Empaquetado de producción:
+```powershell
+npm run package:production
+```
 
-## Configuración del entorno
+## 12. Limitaciones conocidas
 
-### Variables de entorno (`.env`)
-
-El archivo `.env` **no se versiona**. Copia `.env.example` a `.env` y configura los valores con tus credenciales reales.
-
-| Variable                        | Descripción                                        | Ejemplo                    |
-| ------------------------------- | -------------------------------------------------- | -------------------------- |
-| `DB_HOST`                       | Host de MySQL                                      | `127.0.0.1`                |
-| `DB_PORT`                       | Puerto de MySQL                                    | `3306`                     |
-| `DB_NAME`                       | Nombre de la base de datos                         | `sirenis_locker_db`        |
-| `DB_USER`                       | Usuario de aplicación (privilegios mínimos)        | `owenpusey`                |
-| `DB_PASSWORD`                   | Contraseña de aplicación                           | `tu_contraseña_segura`     |
-| `TIME_ZONE`                     | Zona horaria                                       | `America/Bogota`           |
-
-El usuario de aplicación tiene solo `SELECT, INSERT, UPDATE, DELETE` sobre la base de datos configurada. **Nunca uses `root` en la aplicación.**
-
-### Primera instalación
-
-1. En phpMyAdmin, crea la base de datos (por defecto `sirenis_locker_db`), importa **`db/schema.sql`** y, solo en una instalación nueva, importa **`db/seed.sql`** (156 lockers).
-2. Copia `.env.example` a `.env` y configura `DB_NAME`, `DB_USER` y `DB_PASSWORD`.
-3. Inicia PHP: `php -S 127.0.0.1:8000 -t public` (o `.\iniciar-servidor.bat`).
-4. Abre **http://127.0.0.1:8000/register.php** desde el mismo equipo. El primer registro crea automáticamente el **administrador principal**.
-5. Para futuros accesos, abre **http://127.0.0.1:8000/login.php**.
-
-> **Nota:** PHP y MySQL son servicios separados. `php -S` solo inicia PHP: mantén MySQL activo. No abras los archivos `.php` con doble clic. No expongas PHP ni MySQL a internet.
-
----
-
-## Autenticación y acceso
-
-- **Registro inicial:** solo cuando no hay usuarios y el navegador se conecta desde el mismo equipo servidor (`localhost`). Crea la primera cuenta **Administrador** y comienza sesión.
-- **Registro posterior:** no es público. Un Administrador autenticado puede crear cuentas adicionales desde **＋ Crear usuario**. Un Operador no puede crear usuarios.
-- **Roles:** `administrador` (crea cuentas y administra lockers) y `operador` (administra lockers, consulta gráficos y movimientos; no crea cuentas).
-- **Seguridad:** contraseñas con `password_hash`, sesión `HttpOnly`/`SameSite=Lax`, regeneración de ID de sesión, token CSRF en formularios y cabecera `X-CSRF-Token` para la API, cabeceras de seguridad (CSP, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cache-Control: no-store`).
-- El bloqueo de lockers es **administrativo**, no controla cerraduras físicas.
-
----
-
-## API Endpoints
-
-Base: `api.php?resource=<recurso>`. Las peticiones de escritura son `POST` con JSON y el token CSRF en la cabecera `X-CSRF-Token`. Todas las respuestas usan el envelope `{ ok, message, data? }`.
-
-### Bootstrap y exportación
-
-| Ruta                              | Método         | Descripción                              |
-| --------------------------------- | -------------- | ---------------------------------------- |
-| `api.php?resource=bootstrap`      | GET            | Datos iniciales: lockers, movimientos, usuario, CSRF, hora del servidor |
-| `api.php?resource=export&type=inventory` | GET   | XLSX del inventario de lockers (solo administrador) |
-| `api.php?resource=export&type=history`   | GET   | XLSX del historial de movimientos (solo administrador; máx. 10000) |
-| `api.php?resource=export&type=backup`    | GET   | JSON respaldo completo (solo administrador) |
-
-### Operaciones sobre lockers
-
-| Ruta                              | Método         | Descripción                              |
-| --------------------------------- | -------------- | ---------------------------------------- |
-| `api.php?resource=assign`         | POST           | Asigna un locker disponible a un colaborador (transacción MySQL) |
-| `api.php?resource=release`        | POST           | Libera un locker asignado y registra el movimiento |
-| `api.php?resource=transfer`       | POST           | Traslada a un colaborador entre dos lockers |
-| `api.php?resource=status`         | POST           | Cambia el estado físico de un locker (Dañado, Bloqueado, etc.) |
-| `api.php?resource=edit`           | POST           | Edita datos de una asignación activa |
-| `api.php?resource=reconcile`      | POST           | Valida y reconcilia inconsistencias de datos |
-
-Cada operación guarda `snapshot_before` / `snapshot_after` (JSON) y el actor, formando una pista de auditoría inmutable desde la aplicación.
-
----
-
-## Base de datos
-
-La aplicación usa una base de datos MariaDB/MySQL (utf8mb4, InnoDB) con las tablas:
-
-- `users` — cuentas de acceso con roles (`administrador`, `operador`).
-- `lockers` — 156 lockers con bloque, número, estado, titular, departamento, fechas e indicadores de calidad.
-- `movements` — bitácora de auditoría con acción, locker, responsable y snapshots JSON (`before` / `after`).
-
-Las migraciones versionadas en `db/migrations/` aplican endurecimiento del esquema, rol por defecto `operador`, inmutabilidad de la bitácora, privilegios mínimos y coherencia estado/titular.
-
-El nombre de la base de datos, el usuario y la contraseña se configuran en `.env` (no versionado).
-
----
-
-## Estado de calidad
-
-| Componente | Comando                     | Resultado              |
-| ---------- | --------------------------- | ---------------------- |
-| PHP syntax | `php -l` sobre los PHP      | Sin errores de sintaxis |
-| JS syntax  | `node --check` sobre los JS | Sin errores de sintaxis |
-| Pruebas E2E| Playwright (Chromium)       | Superadas              |
-| PWA        | Service Worker              | Activo y controlando la página |
-| Accesibilidad | Contraste, foco, ARIA, objetivos táctiles | Verificado en 6 resoluciones |
-
-El proyecto se mantiene actualizado en este repositorio. Cada cambio relevante se registra en `docs/CHANGELOG.md`, `docs/AI_WORKLOG.md` y `docs/SESSION_STATE.md`.
+- Diseñada para uso local/intranet; no endurecida para internet abierto sin revisión adicional.
+- Exportaciones XLSX de inventario/historial requieren PhpSpreadsheet (`vendor/`) y plantillas en `private/templates/`.
+- Acta de asignación depende de ventana emergente/navegador para imprimir/guardar PDF.
+- El bloqueo de lockers es administrativo, no controla cerraduras físicas.
+- Algunas validaciones visuales/E2E dependen de entorno (PHP, MySQL, Playwright/Chromium).
