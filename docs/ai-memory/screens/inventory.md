@@ -32,6 +32,9 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 - `public/api.php` rama `transfer`: ahora transfiere `document` y `phone` al destino y los limpia en origen (`document=NULL, phone=NULL`), conservando bloqueo ordenado, transacción, validación origen Asignado/destino Disponible, historial `Traslado` y snapshots.
 - Verificado con integración real (login/API/DB, datos ficticios 1-01→1-02): destino recibió datos completos incl. document/phone; origen quedó sin datos personales actuales y estado Disponible; movimiento conservado. Traslado a ocupado devolvió 409. Rollback con trigger `BEFORE INSERT movements` + `ROLLBACK_XFER` devolvió 503 y dejó ambos lockers intactos. Concurrencia paralela: 200+409, 1 movimiento, sin inconsistencia.
 
+## Pruebas aisladas (2026-11-29)
+- `scripts/setup-test-db.ps1`: crea DB `*_test/*_e2e` solo desde `db/schema.sql`+migraciones+156 lockers sintéticos; sin copia de bases reales, sin `Force/KeepExisting/SourceDb`; destino bloqueado si no termina en `_test/_e2e`. `run-e2e.ps1` valida destino y usa DB aislada.
+
 ## Acta PDF — corrección visual (2026-11-29)
 - `public/assets/certificate.html`: el código `9-05` se sustituye por `LOCKER: <id exacto de la asignación>` (de `certData.locker_id`, con fallback `bloque-número`); el título va debajo del logo, centrado, en negrita y subrayado; se mantiene el logo oficial `grand-sirenis-original.brand.png`.
 - Tipografía uniforme de 12 pt en reglamento, segunda página, etiquetas/datos de la tabla, identificación del locker y firmas; título 14 pt. Márgenes e interlineado ajustados sin bajar de 12 pt. Reglamento y cláusulas originales intactos; día/año y firma siguen manuales; no se imprimen admin/usuario/rol/correo.

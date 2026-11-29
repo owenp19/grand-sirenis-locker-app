@@ -3,7 +3,7 @@
 //
 // Navegador: usa Chrome o Edge instalado en Windows (sin descargar nada).
 // Servidor: se inicia aparte. Para E2E aislado, usar scripts/run-e2e.ps1,
-// que apunta a la base de pruebas hotel_lockers_test en el puerto 8001.
+// que crea una base *_test/*_e2e sintética desde schema.sql en el puerto 8001.
 //
 // Variables:
 //   PLAYWRIGHT_BASE_URL                  (por defecto http://127.0.0.1:8000)

@@ -1,24 +1,20 @@
 ﻿#requires -Version 5.1
 <#
 .SINOPSIS
-    Crea o reinicia la base de datos aislada de pruebas (hotel_lockers_test).
+    Crea o reinicia una base de datos aislada de pruebas desde schema + datos sintéticos.
 
 .DESCRIPCIÓN
-    Copia esquema y datos demo desde sirenis_locker_db con mysqldump y otorga al
-    usuario de aplicacion solo SELECT/INSERT/UPDATE/DELETE sobre la base de
-    pruebas. Requiere privilegios administrativos de MySQL (root local).
+    Crea la base destino desde db/schema.sql, aplica migraciones y carga únicamente
+    datos sintéticos (lockers, sin usuarios/movimientos reales). Nunca copia bases reales.
+    Requiere privilegios administrativos MySQL (root local).
 
 .NOTAS
-    La base destino debe terminar en _test o _e2e para evitar accidentes.
-    No toca la base de desarrollo. No imprime contrasenas.
+    La base destino debe terminar en _test o _e2e. No imprime contraseñas.
 #>
 [CmdletBinding()]
 param(
-    [string]$SourceDb = 'sirenis_locker_db',
-    [string]$TestDb,
-    [string]$RootUser = 'root',
-    [switch]$KeepExisting,
-    [switch]$Force
+    [Parameter(Mandatory = $true)][string]$TestDb,
+    [string]$RootUser = 'root'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,59 +32,65 @@ function Read-DotEnv([string]$Path) {
     return $values
 }
 
-if (-not $TestDb) { throw 'Falta parámetro obligatorio: -TestDb nombre_base_test o base_e2e.' }
-if ($TestDb -notmatch '_(test|e2e)$' -and -not $Force) {
-    throw "La base destino '$TestDb' no termina en _test/_e2e. Agrega _test o _e2e al nombre."
+if ($TestDb -notmatch '^[A-Za-z0-9_]+$') { throw 'Nombre de base de pruebas inválido.' }
+if ($TestDb -notmatch '_(test|e2e)$') {
+    throw "Destino bloqueado: '$TestDb' debe terminar en _test o _e2e."
 }
-if ($TestDb -eq $SourceDb) {
-    throw 'La base de pruebas no puede ser la misma que la base de desarrollo.'
-}
-# Bloqueo automático: impedir copiar la base real a testing sin parámetros explícitos
-# El usuario debe indicar explícitamente la base de origen si es distinta a la default
-Write-Host "Nota: Se usará la base de origen por defecto '$SourceDb' a menos que se especifique otro origen." -ForegroundColor Yellow
 
 $bin = 'C:\xampp\mysql\bin'
 $mysql = Join-Path $bin 'mysql.exe'
-$mysqldump = Join-Path $bin 'mysqldump.exe'
 if (-not (Test-Path $mysql)) { $mysql = (Get-Command mysql -ErrorAction Stop).Source }
-if (-not (Test-Path $mysqldump)) { $mysqldump = (Get-Command mysqldump -ErrorAction Stop).Source }
 
 $dotenv = Read-DotEnv (Join-Path $root '.env')
-$appUser = if ($dotenv.ContainsKey('DB_USER') -and $dotenv['DB_USER']) { $dotenv['DB_USER'] } else { 'owenpusey' }
-if ($appUser -notmatch '^[A-Za-z0-9_.-]+$') { throw 'Nombre de usuario de aplicacion invalido en .env' }
+$appUser = if ($dotenv.ContainsKey('DB_USER') -and $dotenv['DB_USER']) { $dotenv['DB_USER'] } else { '' }
+if (-not $appUser -or $appUser -notmatch '^[A-Za-z0-9_.-]+$') { throw 'DB_USER inválido/ausente en .env.' }
 
 $rootPassword = $env:MYSQL_ROOT_PWD
 if (-not $rootPassword -and $dotenv.ContainsKey('MYSQL_ROOT_PWD')) { $rootPassword = $dotenv['MYSQL_ROOT_PWD'] }
 $previousPassword = $env:MYSQL_PWD
-$dump = Join-Path $env:TEMP "lockerflow_testdb_$([guid]::NewGuid().ToString('N')).sql"
+$schema = Join-Path $root 'db\schema.sql'
+if (-not (Test-Path $schema)) { throw 'No existe db/schema.sql.' }
 
+$seed = Join-Path $env:TEMP "locker_seed_$([guid]::NewGuid().ToString('N')).sql"
 try {
-    if ($rootPassword) { $env:MYSQL_PWD = $rootPassword }
-    else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
+    $lines = @('SET NAMES utf8mb4;')
+    for ($b = 1; $b -le 13; $b++) {
+        for ($n = 1; $n -le 12; $n++) {
+            $id = ('{0}-{1:00}' -f $b, $n)
+            $lines += "INSERT INTO lockers (id,block_no,locker_no,status) VALUES ('$id',$b,$n,'Disponible');"
+        }
+    }
+    [IO.File]::WriteAllLines($seed, $lines, [Text.UTF8Encoding]::new($false))
 
-    Write-Host "Respaldando base origen '$SourceDb'..." -ForegroundColor Cyan
-    & $mysqldump -u $RootUser --single-transaction --no-tablespaces --skip-lock-tables --result-file=$dump $SourceDb 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo leer la base '$SourceDb'." }
+    if ($rootPassword) { $env:MYSQL_PWD = $rootPassword } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
 
-    if (-not $KeepExisting) {
-        Write-Host "Recreando base de pruebas '$TestDb'..." -ForegroundColor Cyan
-        & $mysql -u $RootUser -e "DROP DATABASE IF EXISTS ``$TestDb``; CREATE DATABASE ``$TestDb`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "No se pudo recrear '$TestDb'." }
+    Write-Host "Recreando base de pruebas '$TestDb' (solo sintética)..." -ForegroundColor Cyan
+    & $mysql -u $RootUser -e "DROP DATABASE IF EXISTS ``$TestDb``; CREATE DATABASE ``$TestDb`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo recrear '$TestDb'." }
+
+    Write-Host 'Importando schema.sql...' -ForegroundColor Cyan
+    cmd /c "`"$mysql`" -u $RootUser `"$TestDb`" < `"$schema`"" 2>&1
+    if ($LASTEXITCODE -ne 0) { throw 'Fallo al importar schema.sql.' }
+
+    $migrations = @(Get-ChildItem (Join-Path $root 'db\migrations') -Filter *.sql -File | Sort-Object Name)
+    foreach ($m in $migrations) {
+        Write-Host "Aplicando migración $($m.Name)..." -ForegroundColor DarkCyan
+        cmd /c "`"$mysql`" -u $RootUser `"$TestDb`" < `"$($m.FullName)`"" 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "Fallo migración $($m.Name)." }
     }
 
-    Write-Host 'Importando datos...' -ForegroundColor Cyan
-    cmd /c "`"$mysql`" -u $RootUser `"$TestDb`" < `"$dump`"" 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "Fallo la importacion en '$TestDb'." }
+    Write-Host 'Cargando datos sintéticos...' -ForegroundColor Cyan
+    cmd /c "`"$mysql`" -u $RootUser `"$TestDb`" < `"$seed`"" 2>&1
+    if ($LASTEXITCODE -ne 0) { throw 'Fallo al cargar datos sintéticos.' }
 
-    Write-Host "Otorgando privilegios minimos a '$appUser'..." -ForegroundColor Cyan
+    Write-Host "Otorgando privilegios mínimos a '$appUser'..." -ForegroundColor Cyan
     & $mysql -u $RootUser -e "GRANT SELECT, INSERT, UPDATE, DELETE ON ``$TestDb``.* TO '$appUser'@'%'; FLUSH PRIVILEGES;" 2>&1
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron otorgar los privilegios de prueba.' }
+    if ($LASTEXITCODE -ne 0) { throw 'No se pudieron otorgar privilegios.' }
 
     $counts = & $mysql -u $RootUser -N -e "SELECT (SELECT COUNT(*) FROM ``$TestDb``.lockers), (SELECT COUNT(*) FROM ``$TestDb``.users), (SELECT COUNT(*) FROM ``$TestDb``.movements);" 2>&1
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar la base de pruebas.' }
-    Write-Host "Base de pruebas lista. Lockers/Usuarios/Movimientos: $counts" -ForegroundColor Green
+    Write-Host "Base de pruebas lista (sintética). Lockers/Usuarios/Movimientos: $counts" -ForegroundColor Green
 } finally {
-    if ($null -ne $previousPassword) { $env:MYSQL_PWD = $previousPassword }
-    else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
-    if (Test-Path $dump) { Remove-Item $dump -Force }
+    if ($null -ne $previousPassword) { $env:MYSQL_PWD = $previousPassword } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
+    if (Test-Path $seed) { Remove-Item $seed -Force }
 }

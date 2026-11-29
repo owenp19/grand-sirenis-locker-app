@@ -95,12 +95,12 @@ test('1. primer administrador: registro inicial y acceso al dashboard', async ()
 
 test('2. inventario y colaboradores leen los 156 lockers desde MariaDB', async () => {
   await page.locator('.navigation [data-page="lockers"]').click();
-  await expect(page.locator('#view h1')).toContainText('Inventario de lockers');
+  await expect(page.locator('#view h1')).toContainText('Gestión de lockers');
   await expect(page.locator('.pagination')).toContainText('156 resultados');
   await expect(page.locator('tbody tr')).toHaveCount(16);
 
-  await page.locator('.navigation [data-page="people"]').click();
-  await expect(page.locator('#view h1')).toContainText('Colaboradores');
+  await page.locator('.gestion-tab[data-id="colaboradores"]').click();
+  await expect(page.locator('.gestion-tab[data-id="colaboradores"]')).toHaveClass(/is-active/);
   await expect(page.locator('.pagination')).toContainText('resultados');
 });
 

@@ -4,13 +4,13 @@
     Ejecuta las pruebas E2E de Playwright contra una base aislada.
 
 .DESCRIPCIÓN
-    1) Reinicia hotel_lockers_test desde la base de desarrollo (datos demo).
-    2) Arranca PHP en un puerto de pruebas con DB_NAME=hotel_lockers_test.
+    1) Crea/reinicia la base de pruebas desde schema + datos sintéticos.
+    2) Arranca PHP en un puerto de pruebas con DB_NAME aislado.
     3) Ejecuta Playwright (Chrome/Edge del sistema).
     4) Detiene el servidor siempre, incluso si hay fallos.
 
 .NOTAS
-    No toca la base de desarrollo ni datos reales. No instala dependencias.
+    No toca bases reales ni copia datos de producción. No instala dependencias.
 #>
 [CmdletBinding()]
 param(
@@ -45,6 +45,7 @@ if (Test-TcpPort '127.0.0.1' $Port 500) {
     throw "El puerto $Port ya esta en uso. Deten el servidor anterior o usa -Port."
 }
 
+if ($TestDb -notmatch '_(test|e2e)$') { throw "Destino bloqueado: '$TestDb' debe terminar en _test o _e2e." }
 if (-not $SkipReset) {
     & (Join-Path $PSScriptRoot 'setup-test-db.ps1') -TestDb $TestDb
     if ($LASTEXITCODE -ne 0) { throw 'Fallo la preparacion de la base de pruebas.' }

@@ -11,7 +11,6 @@ const IMAGES = [
   'assets/image/grand-sirenis-locker-app-icon-windows.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
-  'icons/icon.svg',
   'assets/icons/lucide-sprite.svg',
   'assets/fonts/roboto-latin.woff2',
   'assets/fonts/roboto-latin-ext.woff2',

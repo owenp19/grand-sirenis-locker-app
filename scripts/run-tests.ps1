@@ -81,7 +81,7 @@ if (-not $SkipPlaywright) {
         & (Join-Path $PSScriptRoot 'run-e2e.ps1') -Browser $Browser
         if ($LASTEXITCODE -ne 0) { $failed = $true }
     } else {
-        Write-Host "Playwright no ejecutado. Usa -E2E para base aislada hotel_lockers_test." -ForegroundColor Yellow
+        Write-Host "Playwright no ejecutado. Usa -E2E para base aislada *_test/*_e2e sintética." -ForegroundColor Yellow
     }
     Write-Host ""
 }
