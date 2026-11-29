@@ -428,7 +428,7 @@ try {
     if ($resource === 'assignment-certificate') {
         if ($method !== 'POST') fail('Ruta no permitida.', 405);
         if (!csrf_valid((string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) fail('Sesión del formulario vencida. Recarga la página.', 403);
-        if (!$isAdmin) fail('No tiene permiso para generar el acta de asignación.', 403);
+        if (!$isAdmin) fail('No tiene permiso para consultar el acta de asignación.', 403);
         try {
             $lockerId = field($body, 'locker_id', 12, true);
             // Consultar el locker asignado EXACTAMENTE por su identificador (nunca el último global).

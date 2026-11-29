@@ -2,6 +2,7 @@
 (() => {
 'use strict';
 const STATUSES=['Disponible','Asignado','Sin llave','Dañado','Bloqueado','Ocupado','Revisión'];
+const ATTENTION_STATUSES=['Sin llave','Dañado','Bloqueado','Revisión'];
 const PAGES={
   dashboard:{title:'Panel de control'},
   lockers:{title:'Inventario de lockers'},
@@ -34,7 +35,7 @@ const nfmt=v=>new Intl.NumberFormat('es-CO').format(v);
 const compare=(a,b)=>{const aa=a.id.split('-').map(Number),bb=b.id.split('-').map(Number);return aa[0]-bb[0]||aa[1]-bb[1]};
 const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
 const initialPage=(location.hash||'').slice(1);
-const S={lockers:[],movements:[],user:{name:'Responsable',role:'operador',isAdmin:false},page:PAGES[initialPage]?initialPage:'dashboard',filter:'',block:'',search:'',pageNum:1,historySearch:'',loaded:false,installPrompt:null,searchTimer:null,lastFocus:null,activityRange:14,serverTime:'',loadedAt:0,activeTab:'inventario',_lastPage:null,serverStatus:'checking',certificate:null};
+const S={lockers:[],movements:[],user:{name:'Responsable',role:'operador',isAdmin:false},page:PAGES[initialPage]?initialPage:'dashboard',filter:'',block:'',search:'',pageNum:1,historySearch:'',loaded:false,installPrompt:null,searchTimer:null,lastFocus:null,activityRange:14,serverTime:'',loadedAt:0,activeTab:'inventario',_lastPage:null,serverStatus:'checking',certificate:null,attention:false};
 let timer;
 const API_TIMEOUT=8000;
 const STATUS_TIMEOUT=6000;
@@ -86,6 +87,8 @@ function count(){const c=Object.fromEntries(STATUSES.map(x=>[x,0]));S.lockers.fo
 function get(id){return S.lockers.find(l=>l.id===id)}
 function available(){return S.lockers.filter(l=>l.status==='Disponible'&&!String(l.name).trim()).sort(compare)}
 function allocated(){return S.lockers.filter(l=>l.status==='Asignado').sort(compare)}
+function needsAttention(l){return ATTENTION_STATUSES.includes(l.status)}
+function attentionLockers(){return S.lockers.filter(needsAttention).sort(compare)}
 function blocks(){return [...new Set(S.lockers.map(l=>Number(l.block)))].sort((a,b)=>a-b)}
 function issues(){const r=[];
   for(const l of S.lockers){
@@ -105,9 +108,11 @@ const button=(action,label,cls='btn',id='',iconName='')=>`<button type="button" 
 function pageHeader(title,kicker,desc,actions=''){return `<div class="page-head"><div><span class="kicker">${esc(kicker)}</span><h1 tabindex="-1">${esc(title)}</h1><p class="subtext">${esc(desc)}</p></div><div class="actions">${actions}</div></div>`}
 
 /* ── Indicadores y gráficos ─────────────────────────────────────────────── */
-function statCard(label,value,iconName,description,tone,pct=null,small=''){
+function statCard(label,value,iconName,description,tone,pct=null,small='',action='',actionId='',actionLabel=''){
   const progress=pct===null?'':`<progress class="stat-progress" max="100" value="${Math.max(0,Math.min(100,Math.round(pct)))}" aria-label="${esc(label)}: ${Math.round(pct)}%"></progress>`;
-  return `<article class="stat tone-${tone}"><div class="stat-top"><span class="stat-label">${esc(label)}</span><span class="stat-icon tone-${tone}" aria-hidden="true">${icon(iconName)}</span></div><div class="stat-num">${value}${small?`<small>${esc(small)}</small>`:''}</div>${progress}<div class="stat-desc">${esc(description)}</div></article>`;
+  const body=`<div class="stat-top"><span class="stat-label">${esc(label)}</span><span class="stat-icon tone-${tone}" aria-hidden="true">${icon(iconName)}</span></div><div class="stat-num">${value}${small?`<small>${esc(small)}</small>`:''}</div>${progress}<div class="stat-desc">${esc(description)}</div>`;
+  if(action) return `<button type="button" class="stat stat-action tone-${tone}" data-action="${esc(action)}" data-id="${esc(actionId)}" aria-label="${esc(actionLabel||label)}">${body}</button>`;
+  return `<article class="stat tone-${tone}">${body}</article>`;
 }
 function donutChart(){
   const c=count();
@@ -220,12 +225,12 @@ function dashboard(){
   return `${dashboardHero(actions)}
   <div class="dash-meta"><span><strong>${nfmt(c.total)}</strong> lockers</span><span><strong>${list.length}</strong> bloques</span><span>Ocupación <strong>${occupancy}%</strong></span><span class="dash-meta-live"><span class="status-dot" aria-hidden="true"></span>Datos desde MySQL · ${esc(updated)}</span></div>
   <section class="stats" aria-label="Indicadores del inventario">
-    ${statCard('Total de lockers',nfmt(c.total),'boxes','Inventario completo','blue')}
-    ${statCard('Asignados',nfmt(c.Asignado),'users',`${occupancy}% del inventario`,'blue',pct(c.Asignado))}
-    ${statCard('Disponibles',nfmt(c.Disponible),'key-round','Listos para asignar','teal',pct(c.Disponible))}
-    ${statCard('Ocupación',occupancy,'gauge','Asignados sobre el total','gold',null,'%')}
-    ${statCard('Requieren atención',nfmt(attention),'triangle-alert','No asignables por ahora','amber',pct(attention))}
-    ${statCard('Movimientos',nfmt(S.movements.length),'history',S.movements.length>=500?'Últimos 500 registros':'Registrados en la bitácora','navy')}
+    ${statCard('Total de lockers',nfmt(c.total),'boxes','Inventario completo','blue',null,'','viewLockers','','Ver todos los lockers en Gestión de lockers')}
+    ${statCard('Asignados',nfmt(c.Asignado),'users',`${occupancy}% del inventario`,'blue',pct(c.Asignado),'','filterStatus','Asignado','Ver lockers asignados')}
+    ${statCard('Disponibles',nfmt(c.Disponible),'key-round','Listos para asignar','teal',pct(c.Disponible),'','viewAvailable','','Ver lockers disponibles')}
+    ${statCard('Ocupación',occupancy,'gauge','Asignados sobre el total','gold',null,'%','filterStatus','Asignado','Ver lockers asignados desde ocupación')}
+    ${statCard('Requieren atención',nfmt(attention),'triangle-alert','No asignables por ahora','amber',pct(attention),'','toggleAttention','','Abrir lockers que requieren atención')}
+    ${statCard('Movimientos',nfmt(S.movements.length),'history',S.movements.length>=500?'Últimos 500 registros':'Registrados en la bitácora','navy',null,'','viewHistory','','Abrir bitácora de movimientos')}
   </section>
   <div class="dash-grid">
     <section class="panel"><div class="panel-head"><div class="panel-heading"><span class="panel-icon" aria-hidden="true">${icon('chart-column')}</span><div><h2>Ocupación del inventario</h2><p>Distribución real por estado</p></div></div>${button('viewLockers','Ver inventario','btn btn-sm','','boxes')}</div><div class="panel-body">${donutChart()}</div></section>
@@ -248,17 +253,33 @@ function dashboard(){
 function filterControls(type='lockers'){
   const list=blocks();
   const search=type==='history'?S.historySearch:S.search;
-  const placeholder=type==='history'?'Buscar locker, fecha, movimiento…':type==='people'?'Buscar colaborador, departamento…':'Buscar locker, colaborador, departamento…';
+  const placeholder=type==='history'?'Buscar locker, fecha, movimiento…':type==='people'?'Buscar colaborador, departamento…':S.attention?'Buscar por número de locker…':'Buscar locker, colaborador, departamento…';
   const clear=`<button type="button" class="search-clear" data-action="clearSearch" aria-label="Limpiar búsqueda"${String(search).trim()?'':' hidden'}>${icon('x')}</button>`;
-  return `<div class="table-tools"><div class="search-wrap"><span aria-hidden="true">${icon('search')}</span><input type="search" id="${type==='history'?'historySearch':'searchInput'}" value="${esc(search)}" autocomplete="off" placeholder="${placeholder}" aria-label="Buscar">${clear}</div>${type==='lockers'?`<select class="filter-select" id="blockFilter" aria-label="Filtrar bloque"><option value="">Todos los bloques</option>${list.map(b=>`<option value="${b}" ${String(S.block)===String(b)?'selected':''}>Bloque ${b}</option>`).join('')}</select><select class="filter-select" id="statusFilter" aria-label="Filtrar estado"><option value="">Todos los estados</option>${STATUSES.map(s=>`<option ${S.filter===s?'selected':''} value="${esc(s)}">${esc(s)}</option>`).join('')}</select>`:''}</div>`;
+  const statuses=S.attention?ATTENTION_STATUSES:STATUSES;
+  return `<div class="table-tools"><div class="search-wrap"><span aria-hidden="true">${icon('search')}</span><input type="search" id="${type==='history'?'historySearch':'searchInput'}" value="${esc(search)}" autocomplete="off" placeholder="${placeholder}" aria-label="Buscar">${clear}</div>${type==='lockers'?`<select class="filter-select" id="blockFilter" aria-label="Filtrar bloque"><option value="">Todos los bloques</option>${list.map(b=>`<option value="${b}" ${String(S.block)===String(b)?'selected':''}>Bloque ${b}</option>`).join('')}</select><select class="filter-select" id="statusFilter" aria-label="Filtrar estado"><option value="">Todos los estados</option>${statuses.map(s=>`<option ${S.filter===s?'selected':''} value="${esc(s)}">${esc(s)}</option>`).join('')}</select>`:''}</div>`;
 }
 function pager(total,per){const pages=Math.max(1,Math.ceil(total/per));S.pageNum=Math.min(S.pageNum,pages);return `<div class="pagination"><span>${nfmt(total)} resultados · Página ${S.pageNum} de ${pages}</span><div class="actions"><button class="btn btn-sm" data-action="prev" ${S.pageNum===1?'disabled':''}>${icon('chevron-left')} Anterior</button><button class="btn btn-sm" data-action="next" ${S.pageNum===pages?'disabled':''}>Siguiente ${icon('chevron-right')}</button></div></div>`}
+function attentionSummary(list){
+  return ATTENTION_STATUSES.map(status=>({status,count:list.filter(l=>l.status===status).length})).filter(x=>x.count>0);
+}
 function tableLockers(noHeader=false){
-  const list=S.lockers.filter(l=>(!S.filter||l.status===S.filter)&&(!S.block||String(l.block)===String(S.block))&&(!S.search||norm([l.id,l.name,l.department,l.supervisor].join(' ')).includes(norm(S.search)))).sort(compare);
+  const base=S.attention?attentionLockers():S.lockers;
+  const list=base.filter(l=>(!S.filter||l.status===S.filter)&&(!S.block||String(l.block)===String(S.block))&&(!S.search||norm([l.id,l.name,l.department,l.status].join(' ')).includes(norm(S.search)))).sort(compare);
   const per=16;S.pageNum=Math.min(S.pageNum,Math.max(1,Math.ceil(list.length/per)));
   const show=list.slice((S.pageNum-1)*per,S.pageNum*per);
+  const total=attentionLockers().length;
+  const summary=attentionSummary(base);
+  const summaryHtml=S.attention?`<div class="attention-summary" aria-label="Resumen por condición">${summary.length?summary.map(x=>`<span class="attention-chip">${badge(x.status)} <b>${nfmt(x.count)}</b></span>`).join(''):'<span class="attention-chip">Sin lockers pendientes</span>'}</div>`:'';
   const head=noHeader?'':`${pageHeader('Inventario de lockers','Control de casilleros','Consulta disponibilidad y administra los 13 bloques.',button('exportInventory','Exportar Excel','btn','','download')+button('assign','Asignar locker','btn btn-primary','','plus'))}`;
-  return `${head}${filterControls()}<section class="table-wrap"><div class="table-scroll"><table><caption class="sr-only">Inventario de lockers</caption><thead><tr><th scope="col">Locker</th><th scope="col">Estado</th><th scope="col">Colaborador</th><th scope="col">Departamento</th><th scope="col">Fecha de entrega</th><th scope="col">Acción</th></tr></thead><tbody>${show.length?show.map(l=>`<tr><td data-label="Locker"><strong>${esc(l.id)}</strong></td><td data-label="Estado">${badge(l.status)}</td><td data-label="Colaborador">${l.name?esc(l.name):'<span class="muted">Sin asignar</span>'}</td><td data-label="Departamento">${esc(l.department||'—')}</td><td data-label="Fecha de entrega">${fmtDate(l.date||'')}</td><td data-label="Acción">${button('detail','Gestionar','table-btn',l.id,'arrow-right')}</td></tr>`).join(''):`<tr><td colspan="6"><div class="empty"><span class="empty-icon">${icon('box')}</span>No hay lockers con estos filtros.</div></td></tr>`}</tbody></table></div>${pager(list.length,per)}</section>`;
+  const attentionBar=S.attention?`<section class="attention-panel"><div class="attention-panel-head"><div><span class="kicker">Requieren atención</span><h2>${nfmt(list.length)} locker${list.length===1?'':'s'} con intervención</h2><p>Sin llave, dañados, bloqueados o en revisión. Usa “Gestionar” para abrir el flujo existente.</p></div><button type="button" class="btn" data-action="toggleAttention" data-id="off">${icon('x')} Ver inventario completo</button></div>${summaryHtml}</section>`:'';
+  const thead=S.attention
+    ?'<tr><th scope="col">Locker</th><th scope="col">Bloque</th><th scope="col">Estado actual</th><th scope="col">Condición</th><th scope="col">Acción</th></tr>'
+    :'<tr><th scope="col">Locker</th><th scope="col">Estado</th><th scope="col">Colaborador</th><th scope="col">Departamento</th><th scope="col">Fecha de entrega</th><th scope="col">Acción</th></tr>';
+  const rows=show.length?show.map(l=>S.attention
+    ?`<tr><td data-label="Locker"><strong>${esc(l.id)}</strong></td><td data-label="Bloque">Bloque ${esc(l.block)}</td><td data-label="Estado actual">${badge(l.status)}</td><td data-label="Condición">${esc(l.condition||l.originalStatus||'—')}</td><td data-label="Acción">${button('detail','Gestionar','table-btn',l.id,'arrow-right')}</td></tr>`
+    :`<tr><td data-label="Locker"><strong>${esc(l.id)}</strong></td><td data-label="Estado">${badge(l.status)}</td><td data-label="Colaborador">${l.name?esc(l.name):'<span class="muted">Sin asignar</span>'}</td><td data-label="Departamento">${esc(l.department||'—')}</td><td data-label="Fecha de entrega">${fmtDate(l.date||'')}</td><td data-label="Acción">${button('detail','Gestionar','table-btn',l.id,'arrow-right')}</td></tr>`
+  ).join(''):`<tr><td colspan="${S.attention?5:6}"><div class="empty"><span class="empty-icon">${icon(S.attention?'circle-check':'box')}</span>${S.attention?'No hay lockers que requieran atención con estos filtros.':'No hay lockers con estos filtros.'}</div></td></tr>`;
+  return `${head}${filterControls()}${attentionBar}<section class="table-wrap"><div class="table-scroll"><table><caption class="sr-only">${S.attention?'Lockers que requieren atención':'Inventario de lockers'}</caption><thead>${thead}</thead><tbody>${rows}</tbody></table></div>${pager(list.length,per)}</section>`;
 }
 function tablePeople(noHeader=false){
   const list=allocated().filter(l=>!S.search||norm([l.id,l.name,l.department,l.supervisor].join(' ')).includes(norm(S.search)));
@@ -269,6 +290,7 @@ function tablePeople(noHeader=false){
 }
 function lockersManagement(){
   const active=S.activeTab==='inventario'?'inventario':'colaboradores';
+  const attentionTotal=attentionLockers().length;
   const tabs=[{key:'inventario',label:'Inventario',icon:'boxes'},{key:'colaboradores',label:'Colaboradores',icon:'users'}];
   const tabHtml=tabs.map(t=>`<button type="button" class="gestion-tab${active===t.key?' is-active':''}" data-action="gestionTab" data-id="${t.key}">${icon(t.icon)} ${t.label}</button>`).join('');
   const total=S.lockers.length;
@@ -286,7 +308,7 @@ function lockersManagement(){
           <span class="page-chip page-chip--warn">${icon('users')} ${nfmt(busy)} no disponibles</span>
         </div>
       </div>
-      <div class="page-hero-actions">${button('exportInventory','Exportar Excel','btn','','download')}${button('assign','Asignar locker','btn btn-primary','','plus')}</div>
+      <div class="page-hero-actions">${button('toggleAttention',`Requieren atención${attentionTotal?` (${nfmt(attentionTotal)})`:''}`,`btn${S.attention?' btn-primary':''}`,'','triangle-alert')}${button('exportInventory','Exportar Excel','btn','','download')}${button('assign','Asignar locker','btn btn-primary','','plus')}</div>
     </header>
     <div class="gestion-tabs" role="tablist" aria-label="Sección de gestión">${tabHtml}</div>
     ${active==='inventario'?tableLockers(true):tablePeople(true)}
@@ -473,7 +495,7 @@ function render(){
 }
 function go(page,push=true,opts={}){
   if(!PAGES[page])return;
-  S.page=page;S.search='';S.historySearch='';S.filter='';S.block='';S.pageNum=1;
+  S.page=page;S.search='';S.historySearch='';S.filter='';S.block='';S.pageNum=1;S.attention=!!opts.attention;
   if(page==='lockers')S.activeTab='inventario';
   if(page==='people')S.activeTab='colaboradores';
   if(opts.filter)S.filter=opts.filter;
@@ -582,11 +604,20 @@ function openDetail(id){
   const labels=[['Código',l.id],['Bloque',l.block],['Estado operativo',l.status],['Colaborador',l.name||'Sin asignar'],['Departamento',l.department||'—'],['Jefe inmediato',l.supervisor||'—'],['Condición',l.condition||'—'],['Fecha de entrega',l.date?fmtDate(l.date):(l.dateRaw||'—')],['Entregado por',l.deliveredBy||'—'],['Antiguo titular',l.previousOwner||'—'],['Estado original',l.originalStatus||'—'],['Observaciones',l.reason||'—']];
   const actions=[];
   if(l.status==='Disponible'&&!l.name)actions.push(button('assign','Asignar','btn btn-primary',id,'plus'));
-  if(l.status==='Asignado'){actions.push(button('edit','Editar','btn',id,'pencil'),button('release','Liberar','btn btn-primary',id,'key-round'),button('transfer','Trasladar','btn',id,'arrow-right-left'))}
+  if(l.status==='Asignado'){actions.push(button('edit','Editar','btn',id,'pencil'),button('release','Liberar','btn btn-primary',id,'key-round'),button('transfer','Trasladar','btn',id,'arrow-right-left'));if(S.user.isAdmin)actions.push(button('reprintCertificate','Reimprimir acta','btn',id,'printer'))}
   else{actions.push(button('reconcile','Verificar','btn',id,'shield-check'),button('status','Estado físico','btn btn-primary',id,'wrench'))}
   modal(`Locker ${id}`,`<div class="detail-grid">${labels.map(([a,b])=>`<div class="detail"><div class="detail-label">${esc(a)}</div><div class="detail-value">${esc(b)}</div></div>`).join('')}</div><div class="form-note detail-note">La información original se mantiene en la base de datos. Las nuevas operaciones quedan registradas.</div><div class="detail-actions">${actions.join('')}</div>`);
 }
 function exportData(type){window.location.href=`api.php?resource=export&type=${encodeURIComponent(type)}`}
+async function reprintCertificate(id){
+  const l=get(id);
+  if(!l||l.status!=='Asignado'){notify('El certificado solo está disponible para lockers asignados.',true);return}
+  try{
+    const result=await request('assignment-certificate',{locker_id:id});
+    if(result.ok&&result.certData){S.certificate=result.certData;openCertificate();return}
+    notify(result.message||'No se pudo recuperar el acta de asignación.',true);
+  }catch(e){notify(e.message||'No se pudo recuperar el acta de asignación.',true)}
+}
 async function submit(form){
   if(!form.reportValidity())return;
   const resource=form.dataset.resource;
@@ -641,13 +672,14 @@ async function refreshDashboard(){
   finally{const next=document.querySelector('[data-action="refresh"]');if(next){next.disabled=false;next.removeAttribute('aria-busy')}}
 }
 function handle(action,id=''){
-  if(action==='close'){close();return}if(action==='assign'){openAssign(id);return}if(action==='release'){openRelease(id);return}if(action==='transfer'){openTransfer(id);return}if(action==='status'){openStatus(id);return}if(action==='edit'){openEdit(id);return}if(action==='reconcile'){openReconcile(id);return}if(action==='detail'){openDetail(id);return}if(action==='offboarding-search'){offboardingSearch();return}if(action==='offboarding-select'){offboardingSelect(id);return}if(action==='offboarding-confirm'){offboardingConfirm();return}if(action==='offboarding-print'){window.print();return}if(action==='offboarding-cancel'){offboardingCancel();return}if(action==='historyMore'){loadHistoryPage((S.historyPage||1)+1).catch(()=>notify('No se pudieron cargar más movimientos.',true));return}
+  if(action==='close'){close();return}if(action==='assign'){openAssign(id);return}if(action==='release'){openRelease(id);return}if(action==='transfer'){openTransfer(id);return}if(action==='status'){openStatus(id);return}if(action==='edit'){openEdit(id);return}if(action==='reconcile'){openReconcile(id);return}if(action==='detail'){openDetail(id);return}if(action==='reprintCertificate'){reprintCertificate(id);return}if(action==='offboarding-search'){offboardingSearch();return}if(action==='offboarding-select'){offboardingSelect(id);return}if(action==='offboarding-confirm'){offboardingConfirm();return}if(action==='offboarding-print'){window.print();return}if(action==='offboarding-cancel'){offboardingCancel();return}if(action==='historyMore'){loadHistoryPage((S.historyPage||1)+1).catch(()=>notify('No se pudieron cargar más movimientos.',true));return}
   if(action==='block'){go('lockers',true,{block:id});return}
   if(action==='filterStatus'){go('lockers',true,{filter:id});return}
   if(action==='viewAvailable'){go('lockers',true,{filter:'Disponible'});return}
+  if(action==='toggleAttention'){S.attention=id==='off'?false:!S.attention;S.page='lockers';S.activeTab='inventario';S.filter='';S.pageNum=1;if(location.hash!=='#lockers')history.pushState({},'', '#lockers');render();announce(S.attention?`Requieren atención: ${attentionLockers().length}`:'Inventario completo');return}
   if(action==='activityRange'){const n=Number(id);if(RANGES.includes(n)&&n!==S.activityRange){S.activityRange=n;render();document.querySelector(`[data-action="activityRange"][data-id="${n}"]`)?.focus({preventScroll:true})}return}
   if(action==='refresh'){refreshDashboard();return}
-  if(action==='gestionTab'){S.activeTab=id;S.page=id==='inventario'?'lockers':'people';if(location.hash!==`#${S.page}`)history.pushState({},'',`#${S.page}`);render();el('view').querySelector('h1')?.focus({preventScroll:true});announce(`Vista: ${id==='inventario'?'Inventario':'Colaboradores'}`);return}
+  if(action==='gestionTab'){S.activeTab=id;S.page=id==='inventario'?'lockers':'people';if(id!=='inventario')S.attention=false;if(location.hash!==`#${S.page}`)history.pushState({},'',`#${S.page}`);render();el('view').querySelector('h1')?.focus({preventScroll:true});announce(`Vista: ${id==='inventario'?'Inventario':'Colaboradores'}`);return}
   if(action==='viewLockers'){go('lockers');return}if(action==='viewHistory'){go('history');return}if(action==='viewIssues'){go('issues');return}
   if(action==='exportInventory'){exportData('inventory');return}if(action==='exportHistory'){exportData('history');return}if(action==='exportBackup'){exportData('backup');return}
   if(action==='prev'){S.pageNum=Math.max(1,S.pageNum-1);render();return}if(action==='next'){S.pageNum++;render();return}

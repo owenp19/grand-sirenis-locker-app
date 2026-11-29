@@ -48,7 +48,7 @@ Pantalla de inicio de sesión. Permite al usuario autenticarse con usuario y con
 - Inputs con icono a la izquierda, toggle password a la derecha
 
 ## 7. Cambios realizados
-- (Ninguno aún)
+- 2026-11-29: `.auth-submit` incluye `cursor: pointer` explícito para el botón "Entrar a Grand Sirenis Locker App".
 
 ## 8. Problemas conocidos
 - (Ninguno documentado)

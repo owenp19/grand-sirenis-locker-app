@@ -739,6 +739,9 @@ h1, h2, h3, p { margin-top: 0; }
   box-shadow: var(--shadow-sm);
   transition: transform var(--transition-base), box-shadow var(--transition-base), border-color var(--transition-base);
 }
+.dashboard-page button.stat{width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit;}
+.dashboard-page button.stat:focus-visible{outline:2px solid var(--d-gold);outline-offset:2px;}
+.dashboard-page button.stat:hover{transform:translateY(-2px);box-shadow:var(--shadow-md);border-color:color-mix(in srgb,var(--stat-tone,var(--color-primary)) 35%, var(--d-line));}
 
 .stat::before {
   content: "";

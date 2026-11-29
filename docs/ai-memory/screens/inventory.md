@@ -8,10 +8,11 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 - `public/assets/css/management.css` — hero, chips, tabs tipo pill y tabla.
 - `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=inventory`) usando plantilla privada `private/templates/gestion_lockers.xlsx`; backup JSON intacto. XLSX sin tablas estructuradas (AutoFilter de hoja) para evitar reparación de Excel por `xl/tables/table*.xml`.
 
-## UI (2026-11-25)
+## UI (2026-11-25 / 2026-11-29)
 - Hero navy con contadores: total de lockers, disponibles y no disponibles.
-- Acciones “Exportar Excel” y “Asignar locker” en el hero.
+- Acciones “Exportar Excel” y “Asignar locker” en el hero; botón `⚠ Requieren atención (n)` filtra intervención.
 - Pestañas Inventario/Colaboradores como control segmentado tipo pill.
+- “Requieren atención”: vista en Gestión de lockers (sin tabla nueva) con estados existentes `Sin llave`, `Dañado`, `Bloqueado`, `Revisión`; contador, resumen por condición, filtro bloque, búsqueda por número, botón `Gestionar` abre detalle/flujo existente. `Ocupado` no se marca automáticamente.
 - Tabla en tarjeta con encabezados en mayúsculas y hover por fila.
 - Responsive: hero apilado y pestañas a ancho completo en móvil.
 
@@ -28,6 +29,8 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 - Modal: el `<form id="operationForm"]>` es el hijo flex real de `.modal`; sin `display:flex; min-height:0` el `.modal-body` no podía desplazarse y los campos inferiores quedaban inalcanzables. Se añadió `flex:1 1 auto; min-height:0; overflow-y:auto` en `.modal-body` y `flex:0 0 auto` en head/foot. `body.modal-open` sigue con `overflow:hidden`.
 - El campo Teléfono del modal de asignación ahora es `required` en el frontend, igual que la validación `field($d,'phone',30,true)` del backend.
 - Verificado con Playwright real (sesión aislada, 1280×620): scroll del modal, acta tras asignar, tabla en "Asignado" sin recargar, tabla en "Disponible" tras liberar y **0 errores 409**. Datos de prueba restaurados.
+
+- 2026-11-29: Detalle de locker asignado (admin) permite “Reimprimir acta”: reutiliza `api.php?resource=assignment-certificate` + `assets/certificate.html`; sin nueva asignación/movimiento/PII en URL.
 
 ## Corrección transfer (2026-11-29)
 - `public/api.php` rama `transfer`: ahora transfiere `document` y `phone` al destino y los limpia en origen (`document=NULL, phone=NULL`), conservando bloqueo ordenado, transacción, validación origen Asignado/destino Disponible, historial `Traslado` y snapshots.

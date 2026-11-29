@@ -217,6 +217,13 @@
 }
 .lockers-page .table-tools { margin-bottom: 0; }
 .lockers-page .table-scroll { border-radius: var(--radius-lg); }
+.attention-panel{margin:0 0 var(--space-4);padding:var(--space-4) var(--space-5);border:1px solid rgba(165,131,46,.28);border-radius:var(--radius-lg);background:linear-gradient(180deg,rgba(165,131,46,.10),rgba(255,253,249,.95));}
+.attention-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);}
+.attention-panel-head h2{margin:2px 0 var(--space-1);font-size:var(--text-lg);color:var(--color-text);}
+.attention-panel-head p{margin:0;color:var(--color-text-muted);font-size:var(--text-sm);}
+.attention-summary{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-3);}
+.attention-chip{display:inline-flex;align-items:center;gap:var(--space-2);padding:6px 10px;border:1px solid var(--color-border);border-radius:var(--radius-pill);background:var(--color-surface);font-size:var(--text-xs);}
+.attention-chip b{font-size:var(--text-sm);color:var(--color-text);}
 .lockers-page .table-scroll table thead th {
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
@@ -237,6 +244,8 @@
   .history-item-top { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
   .lockers-page .gestion-tabs { border-radius: var(--radius-md); }
   .lockers-page .gestion-tab { flex: 1 1 100%; }
+  .attention-panel-head{flex-direction:column;align-items:stretch;}
+  .attention-panel-head .btn{width:100%;justify-content:center;}
 }
 
 @media (prefers-reduced-motion: reduce) {
