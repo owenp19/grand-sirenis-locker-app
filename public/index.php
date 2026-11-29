@@ -4,6 +4,7 @@ require_once dirname(__DIR__) . '/private/bootstrap.php';
 $user = current_user();
 if ($user === null) { header('Location: welcome.php'); exit; }
 $isAdmin = is_admin();
+$canOffboarding = can_manage_offboarding();
 ?><!doctype html>
 <html lang="es">
 <head>
@@ -53,7 +54,7 @@ $isAdmin = is_admin();
     <button type="button" class="nav-btn" data-page="history" aria-controls="view"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#history"></use></svg></span><span class="nav-text">Movimientos</span></button>
     <button type="button" class="nav-btn" data-page="issues" aria-controls="view"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#triangle-alert"></use></svg></span><span class="nav-text">Incidencias</span><span class="nav-counter" id="issueBadge"></span></button>
     <button type="button" class="nav-btn" data-page="settings" aria-controls="view"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#wrench"></use></svg></span><span class="nav-text">Configuración</span></button>
-    <button type="button" class="nav-btn" data-page="offboarding" aria-controls="view"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#user"></use></svg></span><span class="nav-text">Salida de personal</span></button>
+    <?php if ($canOffboarding): ?><button type="button" class="nav-btn" data-page="offboarding" aria-controls="view"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#user"></use></svg></span><span class="nav-text">Salida de personal</span></button><?php endif; ?>
     <button type="button" class="nav-btn" data-page="profile" aria-controls="view"><span class="nav-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#at-sign"></use></svg></span><span class="nav-text">Mi perfil</span></button>
   </nav>
   <div class="side-footer">

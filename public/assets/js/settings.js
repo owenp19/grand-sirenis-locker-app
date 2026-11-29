@@ -17,12 +17,24 @@ const csrf = csrfMeta ? csrfMeta.content : '';
 
   //Logout real: se detecta el envío del formulario, no el desmontaje visual.
   //Así se limpia aunque Configuración ya no esté visible y se avisa a otras pestañas.
+  //Se espera la limpieza de IndexedDB (best-effort) sin impedir el logout del servidor.
+  let logoutCleanupInFlight = false;
   document.addEventListener('submit', (e) => {
     const form = e.target;
     if (!form || form.tagName !== 'FORM' || !/logout\.php/i.test(form.action || '')) return;
+    if (logoutCleanupInFlight) return;
+    e.preventDefault();
+    logoutCleanupInFlight = true;
     const uid = userId;
-    if (channel) channel.postMessage({ type: 'sessionEnded' });
-    if (uid) { try { idbClearUserDrafts(uid); } catch (_) {} }
+    if (channel) { try { channel.postMessage({ type: 'sessionEnded' }); } catch (_) {} }
+    (async () => {
+      if (uid) {
+        try { await idbClearUserDrafts(uid); } catch (_) { /* limpieza best-effort: no bloquear logout */ }
+      }
+    })().finally(() => {
+      logoutCleanupInFlight = false;
+      try { form.submit(); } catch (_) { window.location.href = form.action || 'logout.php'; }
+    });
   }, true);
 
   if (channel) {
@@ -122,20 +134,28 @@ const csrf = csrfMeta ? csrfMeta.content : '';
   }
 
   //Nunca store.clear(): solo se eliminan registros del usuario indicado.
+  //keepCurrent=true  -> elimina borradores del usuario actual (clearUserDrafts)
+  //keepCurrent=false -> elimina borradores de otros usuarios (purgeOtherUsers)
   async function idbDeleteByUser(uid, keepCurrent) {
-    if (!uid || !idb) return;
-    return new Promise((resolve, reject) => {
-      const tx = idb.transaction(STORE_NAME, 'readwrite');
-      const req = tx.objectStore(STORE_NAME).openCursor();
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (!cursor) return;
-        const same = cursor.value.user === uid;
-        if (same !== keepCurrent) cursor.delete();
-        cursor.continue();
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+    if (!uid) return;
+    try { if (!idb) idb = await idbOpen(); } catch (_) { return; }
+    if (!idb) return;
+    return new Promise((resolve) => {
+      try {
+        const tx = idb.transaction(STORE_NAME, 'readwrite');
+        const req = tx.objectStore(STORE_NAME).openCursor();
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) return;
+          const same = cursor.value && cursor.value.user === uid;
+          const shouldDelete = keepCurrent ? same : !same;
+          if (shouldDelete) cursor.delete();
+          cursor.continue();
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch (_) { resolve(); }
     });
   }
 

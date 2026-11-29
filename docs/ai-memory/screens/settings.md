@@ -75,6 +75,7 @@ Estados mostrados claramente: Conectado / Sin acceso al servidor / Borradores pe
 - El modo offline no elude autenticación ni autorización (`require_login` en api.php)
 - No se simulan sesiones autenticadas mientras el servidor está inaccesible (401 redirige a login)
 - Al cambiar de usuario de sesión, los borradores se filtran por usuario actual
+- **Logout/aislamiento (2026-11-29):** `idbDeleteByUser(uid, keepCurrent)` corregido: `keepCurrent=true` borra solo borradores del usuario actual; `keepCurrent=false` borra solo borradores ajenos. Limpieza es best-effort (errores IDB no bloquean logout) y el submit de `logout.php` espera la transacción antes de enviar el formulario. `sessionEnded` por BroadcastChannel limpia borradores locales del usuario actual en otras pestañas sin redirigirlas forzosamente.
 
 ## 9. Correcciones de UI/CSP aplicadas
 - Se eliminaron todos los `style="..."` del HTML generado por `settings.js` y de `index.php`; se usan clases (`.is-hidden`, `.drafts-header`, `.sync-results`).

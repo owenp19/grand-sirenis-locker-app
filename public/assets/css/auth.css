@@ -1046,3 +1046,69 @@
     transition: none !important;
   }
 }
+
+/* Permiso offboarding.manage: creación y edición de usuarios. */
+.auth-v2 .auth-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.auth-v2 .auth-check input {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin: 1px 0 0;
+  accent-color: #A5832E;
+  cursor: pointer;
+}
+
+.auth-v2 .auth-users {
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(0, 0, 0, .12);
+}
+
+.auth-v2 .auth-users h2 {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+}
+
+.auth-v2 .auth-users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .92rem;
+}
+
+.auth-v2 .auth-users-table th,
+.auth-v2 .auth-users-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, .12);
+  text-align: left;
+  vertical-align: top;
+}
+
+.auth-v2 .auth-users-table td small {
+  display: block;
+  opacity: .7;
+}
+
+.auth-v2 .auth-user-permission {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.auth-v2 .auth-user-permission .btn {
+  padding: 7px 14px;
+  font-size: .85rem;
+}
+
+.auth-v2 .auth-permission-auto {
+  font-weight: 600;
+  white-space: nowrap;
+}

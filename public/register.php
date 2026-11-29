@@ -11,6 +11,8 @@ $actor = current_user();
 $name = trim((string) ($_POST['display_name'] ?? ''));
 $username = trim((string) ($_POST['username'] ?? ''));
 $role = trim((string) ($_POST['role'] ?? 'operador'));
+$offboardingManage = !empty($_POST['offboarding_manage']);
+$permissionAction = (string) ($_POST['permission_action'] ?? '');
 
 try {
     $pdo = db();
@@ -35,7 +37,40 @@ if ($ready && !$allowed) {
     http_response_code(403);
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
+// Edición de permisos: solo un administrador (verificado en MySQL) puede conceder o revocar.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed && $permissionAction === 'update_permission') {
+    if (!csrf_valid((string) ($_POST['csrf'] ?? ''))) {
+        $error = 'El formulario venció. Recarga la página.';
+    } else {
+        $targetId = (int) ($_POST['user_id'] ?? 0);
+        $granted = !empty($_POST['offboarding_manage']) ? 1 : 0;
+        try {
+            // Relectura del rol del actor y del objetivo: never trust the session alone.
+            $aq = $pdo->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
+            $aq->execute([(int) $actor['id']]);
+            $actorRole = (string) $aq->fetchColumn();
+            if ($actorRole !== 'administrador' || $targetId <= 0) {
+                throw new RuntimeException('Acceso denegado.');
+            }
+            $tq = $pdo->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
+            $tq->execute([$targetId]);
+            $targetRole = (string) $tq->fetchColumn();
+            if ($targetRole === '') throw new RuntimeException('Usuario no encontrado.');
+            // Los administradores siempre tienen acceso; el permiso no es revocable para ellos.
+            if ($targetRole === 'administrador') $granted = 1;
+            $pdo->prepare('UPDATE users SET offboarding_manage = ? WHERE id = ?')->execute([$granted, $targetId]);
+            error_log(sprintf('Offboarding permission updated: actor=%d target=%d granted=%d', (int) $actor['id'], $targetId, $granted));
+            $success = $granted === 1
+                ? 'Permiso de salida de personal concedido correctamente.'
+                : 'Permiso de salida de personal revocado correctamente.';
+        } catch (Throwable $e) {
+            error_log('LockerFlow register permission: ' . $e->getMessage());
+            $error = 'No se pudo actualizar el permiso. Verifica los permisos y vuelve a intentar.';
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed && $permissionAction !== 'update_permission') {
     if (!csrf_valid((string) ($_POST['csrf'] ?? ''))) {
         $error = 'El formulario venció. Recarga la página.';
     } elseif (!preg_match('/^[a-zA-Z0-9_.-]{3,40}$/D', $username)) {
@@ -68,8 +103,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
                     if ($q->fetchColumn() !== 'administrador') throw new RuntimeException('Acceso denegado.');
                 }
                 $assignedRole = $initial ? 'administrador' : $role;
-                $insert = $pdo->prepare('INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, ?)');
-                $insert->execute([$username, $name, password_hash($password, PASSWORD_DEFAULT), $assignedRole]);
+                // offboarding.manage: administradores siempre autorizados; operadores solo si se marca.
+                $assignedPermission = ($assignedRole === 'administrador' || $offboardingManage) ? 1 : 0;
+                $insert = $pdo->prepare('INSERT INTO users (username, display_name, password_hash, role, offboarding_manage) VALUES (?, ?, ?, ?, ?)');
+                $insert->execute([$username, $name, password_hash($password, PASSWORD_DEFAULT), $assignedRole, $assignedPermission]);
                 if ($initial) {
                     $newId = (int) $pdo->lastInsertId();
                     $vq = $pdo->prepare('SELECT session_version FROM users WHERE id = ?');
@@ -86,6 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
                 $name = '';
                 $username = '';
                 $role = 'operador';
+                $offboardingManage = false;
             } catch (Throwable $e) {
                 error_log('LockerFlow register create: ' . $e->getMessage());
                 if ($e instanceof PDOException && (string) $e->getCode() === '23000') {
@@ -99,6 +137,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
                 if ($lock) $pdo->query("SELECT RELEASE_LOCK('lockerflow_first_user')");
             }
         }
+    }
+}
+
+// Listado para editar el permiso offboarding.manage de usuarios ya registrados.
+$users = [];
+if ($ready && $allowed && !$initial) {
+    try {
+        $users = $pdo->query('SELECT id, display_name, username, role, offboarding_manage FROM users ORDER BY role, display_name')->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $e) {
+        error_log('LockerFlow register users list: ' . $e->getMessage());
     }
 }
 ?><!doctype html>
@@ -173,10 +221,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $ready && $allowed) {
                 <div class="auth-field" data-reveal><label for="display_name">Nombre completo</label><div class="input-wrap"><svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#user"></use></svg><input type="text" id="display_name" name="display_name" value="<?= h($name) ?>" placeholder="Ej. María Rodríguez" autocomplete="name" maxlength="120" required autofocus></div></div>
                 <div class="auth-field" data-reveal><label for="username">Nombre de usuario</label><div class="input-wrap"><svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#at-sign"></use></svg><input type="text" id="username" name="username" value="<?= h($username) ?>" placeholder="Ej. maria.seguridad" maxlength="40" minlength="3" pattern="[A-Za-z0-9_.-]{3,40}" title="3 a 40 caracteres: letras, números, punto, guion y subrayado" autocomplete="username" autocapitalize="none" spellcheck="false" required></div></div>
                 <?php if (!$initial): ?><div class="auth-field" data-reveal><label for="role">Permisos de la cuenta</label><div class="input-wrap"><svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#shield-check"></use></svg><select id="role" name="role" required><option value="operador" <?= $role === 'operador' ? 'selected' : '' ?>>Operador · Administrar lockers</option><option value="administrador" <?= $role === 'administrador' ? 'selected' : '' ?>>Administrador · También crear usuarios</option></select></div></div><?php else: ?><div class="role-notice"><svg class="icon icon-sm" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#check"></use></svg><span>La primera cuenta tendrá permisos de <strong>Administrador</strong>.</span></div><?php endif; ?>
+                <?php if (!$initial): ?><div class="auth-field" data-reveal>
+                    <label class="auth-check" for="offboarding_manage"><input type="checkbox" id="offboarding_manage" name="offboarding_manage" value="1" <?= $offboardingManage ? 'checked' : '' ?>><span>Autorizar gestión de salida de personal</span></label>
+                    <small class="field-caption">Aplica solo a operadores. Los administradores tienen acceso automático.</small>
+                </div><?php endif; ?>
                 <div class="auth-field" data-reveal><label for="password">Contraseña</label><div class="input-wrap password-wrap"><svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#key-round"></use></svg><input type="password" id="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="Mínimo 12 caracteres" required><button type="button" class="toggle-password" data-toggle-password="password" aria-label="Mostrar contraseña" aria-pressed="false">Mostrar</button></div><small class="field-caption">Utiliza 12 caracteres o más. Evita claves compartidas.</small></div>
                 <div class="auth-field" data-reveal><label for="password_confirm">Confirmar contraseña</label><div class="input-wrap password-wrap"><svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#key-round"></use></svg><input type="password" id="password_confirm" name="password_confirm" autocomplete="new-password" minlength="12" maxlength="128" placeholder="Repite tu contraseña" required><button type="button" class="toggle-password" data-toggle-password="password_confirm" aria-label="Mostrar confirmación de contraseña" aria-pressed="false">Mostrar</button></div><small class="field-caption" id="password-match" aria-live="polite"></small></div>
                 <button class="auth-submit" type="submit"><?= $initial ? 'Crear administrador y entrar' : 'Guardar nuevo usuario' ?> <svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#arrow-right"></use></svg></button>
             </form>
+            <?php if (!$initial && $users): ?>
+            <section class="auth-users" aria-labelledby="registered-users-title">
+                <h2 id="registered-users-title">Usuarios registrados</h2>
+                <p class="auth-intro">Activa o revoca la autorización para gestionar la salida de personal.</p>
+                <table class="auth-users-table">
+                    <thead><tr><th scope="col">Usuario</th><th scope="col">Rol</th><th scope="col">Salida de personal</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($users as $account): ?>
+                        <tr>
+                            <td><strong><?= h($account['display_name']) ?></strong><small><?= h($account['username']) ?></small></td>
+                            <td><?= $account['role'] === 'administrador' ? 'Administrador' : 'Operador' ?></td>
+                            <td>
+                            <?php if ($account['role'] === 'administrador'): ?>
+                                <span class="auth-permission-auto">Acceso automático</span>
+                            <?php else: ?>
+                                <form method="post" class="auth-user-permission">
+                                    <input type="hidden" name="csrf" value="<?= h(csrf_token()) ?>">
+                                    <input type="hidden" name="permission_action" value="update_permission">
+                                    <input type="hidden" name="user_id" value="<?= (int) $account['id'] ?>">
+                                    <label class="auth-check"><input type="checkbox" name="offboarding_manage" value="1" <?= (int) $account['offboarding_manage'] === 1 ? 'checked' : '' ?>><span>Autorizar gestión de salida de personal</span></label>
+                                    <button class="btn btn-primary" type="submit">Guardar</button>
+                                </form>
+                            <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </section>
+            <?php endif; ?>
             <?php elseif ($ready): ?><div class="auth-restricted"><div class="restricted-symbol" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#lock"></use></svg></div><strong>Registro protegido</strong><p><?= $initial ? 'El primer administrador solo puede registrarse en el mismo computador donde se ejecuta PHP (localhost).' : 'Solo un administrador con sesión iniciada puede crear nuevas cuentas. Ingresa con un administrador para continuar.' ?></p><a class="btn btn-primary" href="login.php">Ir a iniciar sesión <svg class="icon" aria-hidden="true"><use href="assets/icons/lucide-sprite.svg#arrow-right"></use></svg></a></div><?php endif; ?>
             <div class="auth-switch" data-reveal><?= $actor ? '¿Terminaste?' : '¿Ya tienes cuenta?' ?> <a href="<?= $actor ? 'index.php' : 'login.php' ?>"><?= $actor ? 'Volver al dashboard' : 'Inicia sesión' ?></a></div>
             <div class="auth-local-note" data-reveal><span class="auth-note-icon" aria-hidden="true"><svg class="icon"><use href="assets/icons/lucide-sprite.svg#info"></use></svg></span><span><?= $initial ? 'Cuenta inicial disponible únicamente desde localhost. No se permite el registro público una vez creada.' : 'Solo los administradores pueden registrar personal nuevo. No se alteran los lockers existentes.' ?></span></div>

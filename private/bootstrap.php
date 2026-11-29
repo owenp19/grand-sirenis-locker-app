@@ -114,6 +114,29 @@ function is_admin(): bool {
         return $resolved = false;
     }
 }
+/**
+ * Permiso offboarding.manage, leído de MySQL en cada petición (fail-closed).
+ * Los administradores tienen acceso automático por rol; los operadores solo
+ * si el administrador marcó explícitamente la autorización.
+ */
+function can_manage_offboarding(): bool {
+    static $resolved = null;
+    if ($resolved !== null) return $resolved;
+    $sessionUser = $_SESSION['user'] ?? null;
+    if (!is_array($sessionUser)) return $resolved = false;
+    try {
+        $q = db()->prepare('SELECT role, offboarding_manage FROM users WHERE id = ? LIMIT 1');
+        $q->execute([(int) ($sessionUser['id'] ?? 0)]);
+        $account = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$account) return $resolved = false;
+        if ((string) ($account['role'] ?? '') === 'administrador') return $resolved = true;
+        return $resolved = ((int) ($account['offboarding_manage'] ?? 0) === 1);
+    } catch (Throwable $e) {
+        // Fail-closed: si falta la columna o falla MySQL, no se concede el permiso.
+        error_log('LockerFlow offboarding permission check: ' . $e->getMessage());
+        return $resolved = false;
+    }
+}
 function require_login(bool $asJson = false): array {
     $u = current_user();
     if ($u !== null) return $u;

@@ -55,7 +55,7 @@ body {
     width: 215.9mm;
     height: 279.4mm;
     margin: 0 auto 25px;
-    padding: 15mm 17mm 13mm;
+    padding: 9mm 12mm 8mm;
     background: #fff;
     position: relative;
     overflow: hidden;
@@ -70,27 +70,23 @@ body {
 
 .document-code {
     position: absolute;
-    top: 8mm;
-    right: 17mm;
-    font-size: 19px;
+    top: 6mm;
+    right: 12mm;
+    font-size: 12pt;
     font-weight: bold;
-    letter-spacing: 1px;
+    letter-spacing: .5px;
 }
 
 .document-header {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 10mm;
-    height: 27mm;
-    margin-top: 5mm;
-    margin-bottom: 4mm;
+    display: block;
+    margin-top: 4mm;
+    margin-bottom: 3mm;
 }
 
 .logo-slot {
     width: 55mm;
     min-width: 55mm;
-    height: 23mm;
+    height: 16mm;
     display: flex;
     align-items: center;
     justify-content: flex-start;
@@ -104,12 +100,12 @@ body {
 }
 
 .document-title {
-    flex: 1;
     text-align: center;
-    font-size: 13px;
+    font-size: 14pt;
     font-weight: bold;
     text-decoration: underline;
-    margin-right: 8mm;
+    margin-top: 2mm;
+    margin-bottom: 4mm;
 }
 
 /* ==========================================
@@ -120,26 +116,26 @@ body {
     width: 100%;
     border-collapse: collapse;
     table-layout: fixed;
-    margin-top: 2mm;
-    font-size: 10pt;
+    margin-top: 0;
+    font-size: 12pt;
 }
 
 .employee-table td {
     border: 1px solid #111;
-    padding: 3px 8px;
-    height: 7.2mm;
+    padding: 1px 5px;
     vertical-align: middle;
+    line-height: 1.1;
 }
 
 .employee-table td:first-child {
-    width: 25.5%;
+    width: 26%;
     font-weight: bold;
-    font-size: 9.3pt;
+    font-size: 12pt;
 }
 
 .employee-table td:last-child {
-    width: 74.5%;
-    font-size: 11pt;
+    width: 74%;
+    font-size: 12pt;
     overflow-wrap: anywhere;
 }
 
@@ -148,18 +144,18 @@ body {
 ========================================== */
 
 .regulations {
-    margin-top: 8mm;
-    font-size: 9.4pt;
-    line-height: 1.28;
+    margin-top: 4mm;
+    font-size: 12pt;
+    line-height: 1.08;
     text-align: justify;
 }
 
 .regulations p {
-    margin: 0 0 3.2mm;
+    margin: 0 0 1.2mm;
 }
 
 .regulations .paragraph-group {
-    margin-bottom: 4mm;
+    margin-bottom: 1.8mm;
 }
 
 /* ==========================================
@@ -172,33 +168,33 @@ body {
 }
 
 .second-header {
-    height: 26mm;
-    margin-top: 1mm;
-    margin-bottom: 10mm;
+    height: auto;
+    margin-top: 0;
+    margin-bottom: 5mm;
     display: flex;
     align-items: center;
 }
 
 .second-header .logo-slot {
     width: 55mm;
-    height: 23mm;
+    height: 16mm;
 }
 
 .clauses {
-    font-size: 10pt;
-    line-height: 1.42;
+    font-size: 12pt;
+    line-height: 1.14;
     text-align: justify;
 }
 
 .clause {
     display: flex;
     align-items: flex-start;
-    margin-bottom: 4mm;
+    margin-bottom: 3mm;
 }
 
 .clause-letter {
-    width: 9mm;
-    min-width: 9mm;
+    width: 8mm;
+    min-width: 8mm;
     font-weight: normal;
 }
 
@@ -211,14 +207,14 @@ body {
 ========================================== */
 
 .signature-section {
-    margin-top: 9mm;
-    font-size: 10pt;
+    margin-top: 6mm;
+    font-size: 12pt;
 }
 
 .signature-row {
     display: flex;
     align-items: baseline;
-    margin-bottom: 10mm;
+    margin-bottom: 5mm;
     white-space: nowrap;
 }
 
@@ -228,23 +224,23 @@ body {
 
 .handwritten-line {
     flex: 1;
-    height: 7mm;
+    height: 6mm;
     border-bottom: 1px solid #111;
     margin: 0 3px;
     position: relative;
 }
 
 .locker-number-row {
-    margin-top: 2mm;
-    margin-bottom: 12mm;
+    margin-top: 1mm;
+    margin-bottom: 6mm;
 }
 
 .receiver-row {
-    margin-top: 2mm;
+    margin-top: 1mm;
 }
 
 .receiver-row .handwritten-line {
-    height: 10mm;
+    height: 8mm;
 }
 
 /* ==========================================
@@ -324,7 +320,7 @@ body {
 
     <section class="sheet page-one">
 
-        <div class="document-code">9-05</div>
+        <div class="document-code" id="documentCode">LOCKER:</div>
 
         <header class="document-header">
 
@@ -799,17 +795,26 @@ window.renderLockerCertificate = function (data) {
         formatCertificateDate(assignmentDate)
     );
 
-    // NÚMERO DEL CASILLERO
+    // IDENTIFICACIÓN DEL LOCKER (sustituye al código documental fijo).
+    // Se toma del locker de la asignación, nunca del último locker global.
+
+    const lockerCode = getCertificateValue(data, [
+        'locker_id',
+        'locker_code',
+        'casillero'
+    ]) || [
+        getCertificateValue(data, ['block_number', 'block_no']),
+        getCertificateValue(data, ['locker_number', 'locker_no'])
+    ].filter(Boolean).join('-');
 
     setCertificateText(
-        'lockerNumber',
-        getCertificateValue(data, [
-            'locker_code',
-            'locker_number',
-            'locker_id',
-            'casillero'
-        ])
+        'documentCode',
+        lockerCode ? 'LOCKER: ' + lockerCode : ''
     );
+
+    // NÚMERO DEL CASILLERO
+
+    setCertificateText('lockerNumber', lockerCode);
 
     /*
       No se autocompletan:

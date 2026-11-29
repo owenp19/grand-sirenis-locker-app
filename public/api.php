@@ -22,6 +22,7 @@ if ($method === 'GET' && $resource === 'health') {
 
 $user = require_login(true);
 $isAdmin = is_admin();
+$canOffboarding = can_manage_offboarding();
 header('Cache-Control: no-store, private');
 
 function rows_lockers(PDO $db): array {
@@ -145,11 +146,9 @@ function get_lockers_by_person(PDO $db, string $person, string $department = '',
 }
 
 function process_offboarding(PDO $db, array $user, array $lockerIds, string $reason, string $outcome, ?string $date, string $notes, ?string $person = null, string $department = '', string $document = ''): array {
-    // 1. Rol administrador leído directamente de MySQL (no confiar solo en sesión).
-    $q = $db->prepare('SELECT role FROM users WHERE id = ? LIMIT 1');
-    $q->execute([(int) $user['id']]);
-    $role = $q->fetchColumn();
-    if (!is_string($role) || $role !== 'administrador') fail('No tiene permiso para realizar esta operación.', 403);
+    // 1. Permiso offboarding.manage leído de MySQL (no confiar solo en la sesión).
+    //    Revalidado aquí también para defender el endpoint aunque se llame desde otra ruta.
+    if (!can_manage_offboarding()) fail('No tiene permiso para realizar esta operación.', 403);
     // 2. Sanear y validar IDs: cadenas alfanuméricas (p. ej. "1-02"), únicas, lista no vacía.
     $ids = [];
     foreach ($lockerIds as $rawId) {
@@ -281,7 +280,7 @@ function do_action(PDO $db, array $user, string $action, array $d): array {
             $outcome=status_allowed(field($d,'outcome',20,true), ['Disponible','Sin llave','Dañado','Bloqueado']);
             $date=valid_date(field($d,'date',10,true),true);
             $name=(string) $l['person_name'];
-            $db->prepare("UPDATE lockers SET status=?,previous_owner=?,person_name=NULL,department=NULL,supervisor=NULL,condition_label=NULL,assigned_date=NULL,delivered_by=NULL,reason=?,change_from=NULL,change_to=NULL,date_invalid=0 WHERE id=?")
+            $db->prepare("UPDATE lockers SET status=?,previous_owner=?,person_name=NULL,document=NULL,phone=NULL,department=NULL,supervisor=NULL,condition_label=NULL,assigned_date=NULL,delivered_by=NULL,reason=?,change_from=NULL,change_to=NULL,date_invalid=0 WHERE id=?")
                 ->execute([$outcome,$name,"$reason ($date). $notes",$id]);
             $after=get_lock($db,$id);
             save_movement($db,$user,'Liberación',$id,$name,"$name: $reason · devolución $date · $outcome. Responsable: $by. $notes",$l,$after);
@@ -297,9 +296,9 @@ function do_action(PDO $db, array $user, string $action, array $d): array {
             $outcome=status_allowed(field($d,'oldOutcome',20,true), ['Disponible','Sin llave','Dañado','Bloqueado']);
             $date=valid_date(field($d,'date',10,true),true);
             $person=(string)$from['person_name'];
-            $db->prepare("UPDATE lockers SET status='Asignado',person_name=?,department=?,supervisor=?,condition_label=?,assigned_date=?,delivered_by=?,previous_owner=?,change_from=?,change_to=?,reason=?,date_invalid=0 WHERE id=?")
-                ->execute([$person,$from['department'],$from['supervisor'],$from['condition_label'],$date,$by,$to['person_name']?:$to['previous_owner'],$src,$dst,$notes,$dst]);
-            $db->prepare("UPDATE lockers SET status=?,previous_owner=?,person_name=NULL,department=NULL,supervisor=NULL,condition_label=NULL,assigned_date=NULL,delivered_by=NULL,change_from=NULL,change_to=?,reason=?,date_invalid=0 WHERE id=?")
+            $db->prepare("UPDATE lockers SET status='Asignado',person_name=?,document=?,phone=?,department=?,supervisor=?,condition_label=?,assigned_date=?,delivered_by=?,previous_owner=?,change_from=?,change_to=?,reason=?,date_invalid=0 WHERE id=?")
+                ->execute([$person,$from['document'],$from['phone'],$from['department'],$from['supervisor'],$from['condition_label'],$date,$by,$to['person_name']?:$to['previous_owner'],$src,$dst,$notes,$dst]);
+            $db->prepare("UPDATE lockers SET status=?,previous_owner=?,person_name=NULL,document=NULL,phone=NULL,department=NULL,supervisor=NULL,condition_label=NULL,assigned_date=NULL,delivered_by=NULL,change_from=NULL,change_to=?,reason=?,date_invalid=0 WHERE id=?")
                 ->execute([$outcome,$person,$dst,"Traslado a $dst. $notes",$src]);
             $after=['source'=>get_lock($db,$src),'target'=>get_lock($db,$dst)];
             save_movement($db,$user,'Traslado',"$src → $dst",$person,"$person pasó de $src a $dst. Origen: $outcome. Gestionó: $by. $notes",['source'=>$from,'target'=>$to],$after);
@@ -372,7 +371,7 @@ function csv_output(string $name, array $headers, array $rows): never {
 }
 // Perfil del usuario autenticado (lectura de sesión, sin MySQL).
 if ($method==='GET' && $resource==='profile') {
-    respond(['ok'=>true, 'user'=>['id'=>(int)($user['id'] ?? 0), 'name'=>$user['name'], 'username'=>$user['username'], 'role'=>$isAdmin?'administrador':'operador', 'isAdmin'=>$isAdmin]]);
+    respond(['ok'=>true, 'user'=>['id'=>(int)($user['id'] ?? 0), 'name'=>$user['name'], 'username'=>$user['username'], 'role'=>$isAdmin?'administrador':'operador', 'isAdmin'=>$isAdmin, 'canOffboarding'=>$canOffboarding]]);
 }
 
 try {
@@ -380,11 +379,12 @@ try {
     // Parsear cuerpo JSON una sola vez (el frontend envía POST con application/json).
     $body = json_decode((string) file_get_contents('php://input'), true);
     if (!is_array($body)) $body = [];
-    // Salida de personal: solo administradores. Lecturas por GET; process exige POST + CSRF más abajo.
+    // Salida de personal: administradores u operadores con offboarding.manage.
+    // Lecturas por GET; process exige POST + CSRF más abajo.
     $offAction = (string) ($_GET['action'] ?? $body['action'] ?? '');
     if ($resource === 'offboarding' && in_array($offAction, ['search','getLockers'], true)) {
         if ($method !== 'GET') fail('Ruta no permitida.', 405);
-        if (!$isAdmin) fail('Solo un administrador puede usar la salida de personal.', 403);
+        if (!$canOffboarding) fail('No tiene autorización para usar la salida de personal.', 403);
         if ($offAction === 'search') {
             $q = (string) ($_GET['q'] ?? '');
             if (mb_strlen($q, 'UTF-8') > 160) fail('Búsqueda demasiado larga.', 400);
@@ -405,7 +405,7 @@ try {
         $movLimit = min(max(1, (int)($_GET['movementsLimit'] ?? 20)), 100);
         $movOffset = max(0, (int)($_GET['movementsOffset'] ?? 0));
         respond(['ok'=>true,'lockers'=>rows_lockers($db),'movements'=>rows_movements($db, $movLimit, $movOffset),
-            'user'=>['id'=>(int)($user['id'] ?? 0),'name'=>$user['name'],'username'=>$user['username'],'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin],
+            'user'=>['id'=>(int)($user['id'] ?? 0),'name'=>$user['name'],'username'=>$user['username'],'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin,'canOffboarding'=>$canOffboarding],
             'csrf'=>csrf_token(), 'serverTime'=>date(DATE_ATOM)]);
     }
     // Dashboard: una sola pasada agrupada para indicadores + última operación.
@@ -519,7 +519,7 @@ try {
         $_SESSION['user']['name']=$name;
         $_SESSION['user']['username']=$username;
         $_SESSION['username']=$username;
-        respond(['ok'=>true,'message'=>'Perfil actualizado correctamente.','user'=>['id'=>(int)$user['id'],'name'=>$name,'username'=>$username,'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin]]);
+        respond(['ok'=>true,'message'=>'Perfil actualizado correctamente.','user'=>['id'=>(int)$user['id'],'name'=>$name,'username'=>$username,'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin,'canOffboarding'=>$canOffboarding]]);
     }
     if ($method==='POST' && $resource==='profile' && isset($body['action']) && $body['action']==='change-password') {
         // Verify current password
@@ -544,7 +544,7 @@ try {
             error_log('Change password error: ' . $e->getMessage());
             fail('No se pudo actualizar la contraseña. Inténtalo de nuevo.', 500);
         }
-        respond(['ok'=>true,'message'=>'Contraseña actualizada correctamente. Las sesiones anteriores han sido revocadas.','user'=>['id'=>(int)$user['id'],'name'=>$user['name'],'username'=>$user['username'],'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin]]);
+        respond(['ok'=>true,'message'=>'Contraseña actualizada correctamente. Las sesiones anteriores han sido revocadas.','user'=>['id'=>(int)$user['id'],'name'=>$user['name'],'username'=>$user['username'],'role'=>$isAdmin?'administrador':'operador','isAdmin'=>$isAdmin,'canOffboarding'=>$canOffboarding]]);
     }
     if ($method==='POST' && $resource==='users' && isset($body['action']) && $body['action']==='deactivate') {
         // Only admins can deactivate users
@@ -578,7 +578,7 @@ try {
         }
     }
     if ($method==='POST' && $resource==='offboarding' && isset($body['action']) && $body['action']==='process') {
-        if (!$isAdmin) fail('Solo un administrador puede liberar lockers.', 403);
+        if (!$canOffboarding) fail('No tiene autorización para liberar lockers.', 403);
         // Normalizar lockerIds: array o cadena separada por comas; IDs VARCHAR únicos y no vacíos.
         $rawIds = $body['lockerIds'] ?? [];
         if (is_string($rawIds)) $rawIds = preg_split('/\s*,\s*/', $rawIds, -1, PREG_SPLIT_NO_EMPTY);

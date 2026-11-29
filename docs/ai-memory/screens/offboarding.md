@@ -111,6 +111,12 @@ El informe permite imprimir o exportar a CSV usando las capacidades nativas del 
 - Realizar pruebas E2E con una base de datos aislada.
 - Probar los casos: colaborador con un locker, varios lockers, nombre inexistente, nombre con acentos, personas con nombres iguales, locker ya disponible, operator intentando acceder, solicitud sin CSRF, error durante la transacción, solicitud duplicada.
 - Verificar que el historial de movimientos permanezca intacto después de la operación.
+
+## Permiso `offboarding.manage` (2026-11-29)
+- `db/migrations/009_users_offboarding_permission.sql` añade `users.offboarding_manage TINYINT(1) DEFAULT 0` (idempotente; también en `schema.sql`). Los operadores existentes NO quedan autorizados por defecto; los administradores acceden por rol.
+- `private/bootstrap.php::can_manage_offboarding()` consulta `role` + `offboarding_manage` en MySQL en cada petición (fail-closed). `public/api.php` la usa en `search`, `getLockers` y `process` (además de revalidar dentro de `process_offboarding()`); `bootstrap`/`profile` exponen `canOffboarding` y `index.php` oculta la nave si no hay permiso.
+- `public/register.php`: casilla "Autorizar gestión de salida de personal" al crear usuarios y lista de usuarios para conceder/revocar; el actor se reverifica en MySQL, los administradores tienen acceso automático y un operador no puede autoconcederse (403). La bitácora registra el cambio de permiso con `error_log`.
+- Verificado: administrador 200, operador autorizado 200 en los tres endpoints, operador sin permiso 403 (revocación inmediata sin cerrar sesión), autoconcesión bloqueada 403; Daniela Alvarez quedó autorizada.
 ## Actualización UI (2026-11-25)
 - Nueva hoja offboarding.css cargada en index.php.
 - Hero navy, stepper de 3 pasos, tarjetas con iconos y resumen de confirmación.
@@ -118,6 +124,7 @@ El informe permite imprimir o exportar a CSV usando las capacidades nativas del 
 - Sin cambios de lógica ni endpoints.
 - Fase 14: acceso habilitado también para operadores creados por el administrador. Se eliminaron los
   bloqueos de rol en `search`, `getLockers` y `process`; el botón de sidebar ya no depende de `$isAdmin`.
+  **Sustituido el 2026-11-29 por el permiso `offboarding.manage` descrito abajo.**
 
 ## Corrección integral (2026-11-28) — prevalece sobre lo anterior
 - La nota de Fase 14 quedó **obsoleta**: `search`/`getLockers` exigen `GET` + rol administrador; `process` exige `POST` + CSRF global + admin (revalidado en MySQL). Los operadores reciben 403 en la API.
