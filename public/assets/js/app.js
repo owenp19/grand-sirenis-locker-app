@@ -257,7 +257,7 @@ function tableLockers(noHeader=false){
   const list=S.lockers.filter(l=>(!S.filter||l.status===S.filter)&&(!S.block||String(l.block)===String(S.block))&&(!S.search||norm([l.id,l.name,l.department,l.supervisor].join(' ')).includes(norm(S.search)))).sort(compare);
   const per=16;S.pageNum=Math.min(S.pageNum,Math.max(1,Math.ceil(list.length/per)));
   const show=list.slice((S.pageNum-1)*per,S.pageNum*per);
-  const head=noHeader?'':`${pageHeader('Inventario de lockers','Control de casilleros','Consulta disponibilidad y administra los 13 bloques.',button('exportInventory','Descargar CSV','btn','','download')+button('assign','Asignar locker','btn btn-primary','','plus'))}`;
+  const head=noHeader?'':`${pageHeader('Inventario de lockers','Control de casilleros','Consulta disponibilidad y administra los 13 bloques.',button('exportInventory','Exportar Excel','btn','','download')+button('assign','Asignar locker','btn btn-primary','','plus'))}`;
   return `${head}${filterControls()}<section class="table-wrap"><div class="table-scroll"><table><caption class="sr-only">Inventario de lockers</caption><thead><tr><th scope="col">Locker</th><th scope="col">Estado</th><th scope="col">Colaborador</th><th scope="col">Departamento</th><th scope="col">Fecha de entrega</th><th scope="col">Acción</th></tr></thead><tbody>${show.length?show.map(l=>`<tr><td data-label="Locker"><strong>${esc(l.id)}</strong></td><td data-label="Estado">${badge(l.status)}</td><td data-label="Colaborador">${l.name?esc(l.name):'<span class="muted">Sin asignar</span>'}</td><td data-label="Departamento">${esc(l.department||'—')}</td><td data-label="Fecha de entrega">${fmtDate(l.date||'')}</td><td data-label="Acción">${button('detail','Gestionar','table-btn',l.id,'arrow-right')}</td></tr>`).join(''):`<tr><td colspan="6"><div class="empty"><span class="empty-icon">${icon('box')}</span>No hay lockers con estos filtros.</div></td></tr>`}</tbody></table></div>${pager(list.length,per)}</section>`;
 }
 function tablePeople(noHeader=false){
@@ -286,7 +286,7 @@ function lockersManagement(){
           <span class="page-chip page-chip--warn">${icon('users')} ${nfmt(busy)} no disponibles</span>
         </div>
       </div>
-      <div class="page-hero-actions">${button('exportInventory','Descargar CSV','btn','','download')}${button('assign','Asignar locker','btn btn-primary','','plus')}</div>
+      <div class="page-hero-actions">${button('exportInventory','Exportar Excel','btn','','download')}${button('assign','Asignar locker','btn btn-primary','','plus')}</div>
     </header>
     <div class="gestion-tabs" role="tablist" aria-label="Sección de gestión">${tabHtml}</div>
     ${active==='inventario'?tableLockers(true):tablePeople(true)}
@@ -309,7 +309,7 @@ function movementsPage(){
           <span class="page-chip">${icon('clock')} Más recientes primero</span>
         </div>
       </div>
-      <div class="page-hero-actions">${button('exportHistory','Exportar historial','btn btn-primary','','download')}</div>
+      <div class="page-hero-actions">${button('exportHistory','Exportar Excel','btn btn-primary','','download')}</div>
     </header>
     <section class="page-toolbar">${filterControls('history')}</section>
     <section class="history-panel">

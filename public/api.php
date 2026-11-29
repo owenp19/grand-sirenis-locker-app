@@ -354,21 +354,7 @@ function do_action(PDO $db, array $user, string $action, array $d): array {
         throw $e;
     }
 }
-function csv_output(string $name, array $headers, array $rows): never {
-    header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="' . $name . '"');
-    echo "\xEF\xBB\xBF";
-    $out=fopen('php://output','w'); fputcsv($out,$headers,';','"','');
-    foreach($rows as $row) {
-        $v=array_map(static function($s){
-            $s=(string)($s??'');
-            if (preg_match('/^[=+@\-\t\r]/u',$s)) $s="'".$s;
-            return $s;
-        },array_values($row));
-        fputcsv($out,$v,';','"','');
-    }
-    fclose($out);exit;
-}
+
 // Perfil del usuario autenticado (lectura de sesión, sin MySQL).
 if ($method==='GET' && $resource==='profile') {
     respond(['ok'=>true, 'user'=>['id'=>(int)($user['id'] ?? 0), 'name'=>$user['name'], 'username'=>$user['username'], 'role'=>$isAdmin?'administrador':'operador', 'isAdmin'=>$isAdmin, 'canOffboarding'=>$canOffboarding]]);
@@ -475,15 +461,16 @@ try {
         if ($type==='inventory') {
             // Solo administradores pueden exportar inventario completo.
             if (!$isAdmin) fail('No tiene permiso para exportar el inventario.', 403);
-            $raw=rows_lockers($db);$keys=['id','block','status','name','department','supervisor','condition','date','dateRaw','deliveredBy','previousOwner','from','to','reason','originalStatus','sourceRow'];
-            $rows=array_map(static fn($r)=>array_map(static fn($k)=>$r[$k]??'', $keys),$raw);
-            csv_output("lockers_inventario_$now.csv",['Locker','Bloque','Estado','Colaborador','Departamento','Jefe','Condición','Fecha entrega','Fecha origen','Entregado por','Antiguo titular','Traslado desde','Traslado hacia','Observaciones','Estado origen','Fila Excel'],$rows);
+            require_once dirname(__DIR__) . '/private/export_excel.php';
+            gs_export_excel('inventory', rows_lockers($db));
         }
         if ($type==='history') {
             // Solo administradores pueden exportar historial completo.
             if (!$isAdmin) fail('No tiene permiso para exportar el historial.', 403);
-            $rows=rows_movements($db,null);
-            csv_output("lockers_movimientos_$now.csv",['ID','Acción','Locker','Colaborador','Responsable','Detalle','Fecha'],array_map(static fn($r)=>[$r['id'],$r['type'],$r['locker'],$r['person'],$r['by'],$r['description'],$r['at']],$rows));
+            $total = (int) $db->query('SELECT COUNT(*) FROM movements')->fetchColumn();
+            if ($total > 10000) fail('La bitácora supera 10000 movimientos. Utilice exportaciones por periodos.', 413);
+            require_once dirname(__DIR__) . '/private/export_excel.php';
+            gs_export_excel('history', rows_movements($db, null));
         }
         if ($type==='backup') {
             // El respaldo completo incluye datos personales de todos los lockers: solo administradores.

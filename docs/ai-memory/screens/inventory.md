@@ -9,7 +9,7 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 
 ## UI (2026-11-25)
 - Hero navy con contadores: total de lockers, disponibles y no disponibles.
-- Acciones “Descargar CSV” y “Asignar locker” en el hero.
+- Acciones “Exportar Excel” y “Asignar locker” en el hero.
 - Pestañas Inventario/Colaboradores como control segmentado tipo pill.
 - Tabla en tarjeta con encabezados en mayúsculas y hover por fila.
 - Responsive: hero apilado y pestañas a ancho completo en móvil.

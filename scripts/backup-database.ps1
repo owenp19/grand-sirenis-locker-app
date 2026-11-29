@@ -137,14 +137,16 @@ $versionBytes = [BitConverter]::GetBytes([int16]1)
 try {
     # 1. Volcado SQL sin cifrar (en directorio temporal privado)
     $mysqlPwd = $env:MYSQL_PWD
-    if ($dotenv.ContainsKey('DB_PASSWORD') -and $dotenv['DB_PASSWORD']) { $env:MYSQL_PWD = $dotenv['DB_PASSWORD'] }
+    $mysqlPwdWasSet = Test-Path Env:MYSQL_PWD
+    $explicitEmpty = $env:MYSQL_PWD_EXPLICIT_EMPTY -eq '1'
+    if (-not $mysqlPwdWasSet -and -not $explicitEmpty -and $dotenv.ContainsKey('DB_PASSWORD') -and $dotenv['DB_PASSWORD']) { $env:MYSQL_PWD = $dotenv['DB_PASSWORD'] }
     try {
         Write-Log "INICIO: respaldo de $DbName en ${DbHost}:${Port} por $User (entorno: $backupEnv)"
         Write-Host "Creando respaldo de $DbName ..." -ForegroundColor Cyan
         & $dumpPath -h $DbHost -P $Port -u $User --single-transaction --no-tablespaces --skip-lock-tables --result-file=$rawBackupFile $DbName 2>&1
         $exitCode = $LASTEXITCODE
     } finally {
-        if ($null -ne $mysqlPwd) { $env:MYSQL_PWD = $mysqlPwd }
+        if ($mysqlPwdWasSet) { $env:MYSQL_PWD = $mysqlPwd }
         else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
     }
 

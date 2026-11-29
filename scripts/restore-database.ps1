@@ -169,7 +169,9 @@ try {
 
     # 5. Restaurar mediante el cliente mysql (stdin desde archivo temporal)
     $mysqlPwd = $env:MYSQL_PWD
-    if ($dotenv.ContainsKey('DB_PASSWORD') -and $dotenv['DB_PASSWORD']) { $env:MYSQL_PWD = $dotenv['DB_PASSWORD'] }
+    $mysqlPwdWasSet = Test-Path Env:MYSQL_PWD
+    $explicitEmpty = $env:MYSQL_PWD_EXPLICIT_EMPTY -eq '1'
+    if (-not $mysqlPwdWasSet -and -not $explicitEmpty -and $dotenv.ContainsKey('DB_PASSWORD') -and $dotenv['DB_PASSWORD']) { $env:MYSQL_PWD = $dotenv['DB_PASSWORD'] }
     $errFile = Join-Path $tempDir "mysql_err_${timestamp}.txt"
     try {
         Write-Log "INICIO: restauración de $DbName desde $BackupFile"
@@ -180,17 +182,13 @@ try {
             -RedirectStandardError $errFile `
             -NoNewWindow -Wait -PassThru
         $restoreExitCode = $p.ExitCode
-        if (-not $restoreExitCode -or $restoreExitCode -ne 0) {
+        if ($restoreExitCode -ne 0) {
             $errContent = if (Test-Path $errFile) { Get-Content $errFile -Raw } else { '' }
             throw "Fallo al restaurar la base de datos (codigo: $restoreExitCode). $errContent"
         }
     } finally {
-        if ($null -ne $mysqlPwd) { $env:MYSQL_PWD = $mysqlPwd }
+        if ($mysqlPwdWasSet) { $env:MYSQL_PWD = $mysqlPwd }
         else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
-    }
-
-    if ($restoreExitCode -ne 0) {
-        throw "Fallo al restaurar la base de datos (codigo de salida: $restoreExitCode)."
     }
 
     Write-Log "Restauración completada exitosamente: $BackupFile"

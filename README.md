@@ -248,8 +248,8 @@ Base: `api.php?resource=<recurso>`. Las peticiones de escritura son `POST` con J
 | Ruta                              | Método         | Descripción                              |
 | --------------------------------- | -------------- | ---------------------------------------- |
 | `api.php?resource=bootstrap`      | GET            | Datos iniciales: lockers, movimientos, usuario, CSRF, hora del servidor |
-| `api.php?resource=export&type=inventory` | GET   | CSV del inventario de lockers            |
-| `api.php?resource=export&type=history`   | GET   | CSV del historial de movimientos         |
+| `api.php?resource=export&type=inventory` | GET   | XLSX del inventario de lockers (solo administrador) |
+| `api.php?resource=export&type=history`   | GET   | XLSX del historial de movimientos (solo administrador; máx. 10000) |
 | `api.php?resource=export&type=backup`    | GET   | JSON respaldo completo (solo administrador) |
 
 ### Operaciones sobre lockers

@@ -9,7 +9,7 @@ Bitácora de movimientos (`#history`): historial de asignaciones, liberaciones, 
 
 ## UI (2026-11-25)
 - Hero navy con chips: total de registros, coincidencias y orden cronológico.
-- Botón “Exportar historial” en el hero.
+- Botón “Exportar Excel” en el hero.
 - Barra de búsqueda en tarjeta propia.
 - Timeline en panel con icono por tipo de movimiento, pill de locker, descripción y responsable.
 - Responsive: hero apilado y metadatos en columna en móvil.

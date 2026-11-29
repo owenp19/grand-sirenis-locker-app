@@ -1,0 +1,193 @@
+#requires -Version 5.1
+<#
+.SINOPSIS
+    Procedimiento seguro de migración Grand Sirenis Locker App a Hostinger (MariaDB).
+.DESCRIPCIÓN
+    Fases: backup cifrado autenticado, verificación de integridad, restore en base objetivo,
+    verificación origen/destino, rollback. No usa db/seed.sql. No modifica datos reales
+    salvo restore explícito autorizado sobre la base objetivo indicada.
+.NOTAS
+    - Requiere mysqldump/mysql/openssl (XAMPP). Credenciales por .env/env vars; no imprime secretos.
+    - La base real NO se toca en modo -DryRunSyntheticTest. Para base real: -AllowRealMigration con autorización.
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('backup','verify-backup','restore','verify','rollback','synthetic-test')]
+    [string]$Action = 'synthetic-test',
+    [string]$SourceDb = '',
+    [string]$TargetDb = '',
+    [string]$BackupFile = '',
+    [string]$RootUser = 'root',
+    [string]$RootPassword = '',
+    [string]$AppUser = '',
+    [string]$AppPassword = '',
+    [string]$BackupPassword = '',
+    [switch]$AllowRealMigration,
+    [switch]$CreateTargetIfMissing
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $root
+function Read-DotEnv([string]$Path){ $v=@{}; if(Test-Path $Path){ Get-Content $Path | % { if($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$'){ $v[$matches[1]]=$matches[2].Trim().Trim('"').Trim("'") } } }; $v }
+$dotenv = Read-DotEnv (Join-Path $root '.env')
+if(-not $SourceDb){ $SourceDb = if($dotenv.DB_NAME){$dotenv.DB_NAME}else{''} }
+if(-not $AppUser){ $AppUser = if($dotenv.DB_USER){$dotenv.DB_USER}else{''} }
+if(-not $AppPassword){ $AppPassword = if($dotenv.DB_PASSWORD){$dotenv.DB_PASSWORD}else{''} }
+if(-not $BackupPassword){ $BackupPassword = if($env:BACKUP_ENC_PWD){$env:BACKUP_ENC_PWD}elseif($dotenv.BACKUP_ENC_PWD){$dotenv.BACKUP_ENC_PWD}else{''} }
+if(-not $RootPassword){ $RootPassword = if($env:MYSQL_ROOT_PWD){$env:MYSQL_ROOT_PWD}elseif($dotenv.MYSQL_ROOT_PWD){$dotenv.MYSQL_ROOT_PWD}else{''} }
+
+$mysql = 'C:\xampp\mysql\bin\mysql.exe'; $mysqldump='C:\xampp\mysql\bin\mysqldump.exe'
+if(-not (Test-Path $mysql)){ $mysql=(Get-Command mysql -ErrorAction Stop).Source }
+if(-not (Test-Path $mysqldump)){ $mysqldump=(Get-Command mysqldump -ErrorAction Stop).Source }
+
+function Assert-SafeDbName([string]$name,[string]$role){
+    if([string]::IsNullOrWhiteSpace($name) -or $name -notmatch '^[A-Za-z0-9_]+$'){ throw "$role inválido." }
+}
+function Is-TestDb([string]$name){ return $name -match '_(test|e2e|migration|staging)$' }
+function Invoke-MySql([string]$db,[string]$sql,[string]$u=$RootUser,[string]$p=$RootPassword){
+    $prev=$env:MYSQL_PWD
+    try { if($p){$env:MYSQL_PWD=$p}else{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+        $args=@('-u',$u,'-N','-B'); if($db){$args+=@('-D',$db)}; $args+=@('-e',$sql)
+        $out=& $mysql @args 2>&1; if($LASTEXITCODE -ne 0){ throw ($out -join ' ') }; @($out)
+    } finally { if($null -ne $prev){$env:MYSQL_PWD=$prev}else{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue} }
+}
+function Assert-RealAllowed([string]$target){
+    if(Is-TestDb $target){ return }
+    if(-not $AllowRealMigration){ throw "Destino '$target' parece real. Requiere autorización expresa: -AllowRealMigration." }
+}
+function Ensure-Target([string]$db){
+    Assert-SafeDbName $db 'TargetDb'
+    if(-not $CreateTargetIfMissing){ return }
+    Invoke-MySql '' "CREATE DATABASE IF NOT EXISTS ``$db`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" | Out-Null
+}
+function New-Backup([string]$db,[string]$u=$RootUser,[string]$p=$RootPassword){
+    Assert-SafeDbName $db 'SourceDb'
+    if(-not $BackupPassword -or $BackupPassword.Length -lt 8){ throw 'Falta BACKUP_ENC_PWD/BackupPassword (mín 8).' }
+    $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\backup-database.ps1'),'-DbName',$db,'-User',$u,'-Password',$BackupPassword)
+    $prev=$env:MYSQL_PWD; $prevSet = Test-Path Env:MYSQL_PWD
+    $prevEmpty=$env:MYSQL_PWD_EXPLICIT_EMPTY; $prevEmptySet=Test-Path Env:MYSQL_PWD_EXPLICIT_EMPTY
+    try {
+        if([string]::IsNullOrEmpty($p)){ Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue; $env:MYSQL_PWD_EXPLICIT_EMPTY='1' }
+        else { $env:MYSQL_PWD = "$p"; Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue }
+        $out = & powershell @args 2>&1
+    } finally {
+        if($prevSet){$env:MYSQL_PWD=$prev}else{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+        if($prevEmptySet){$env:MYSQL_PWD_EXPLICIT_EMPTY=$prevEmpty}else{Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue}
+    }
+    if($LASTEXITCODE -ne 0){ throw ($out -join "`n") }
+    $text = (@($out) | ForEach-Object { "$_" }) -join "`n"
+    $m = [regex]::Match($text, '([A-Za-z]:\\[^\r\n]*?\.sql\.enc)')
+    if($m.Success){ return $m.Groups[1].Value.Trim() }
+    throw "No se pudo identificar archivo .enc generado. Salida: $text"
+}
+function Test-Backup([string]$file){
+    if([string]::IsNullOrWhiteSpace($file)){ throw 'BackupFile vacío.' }
+    if(-not (Test-Path -LiteralPath $file)){ throw "Backup no existe: $file" }
+    if(-not $BackupPassword){ throw 'Falta BackupPassword para verificación.' }
+    # Verifica integridad descifrando a temp y eliminando; no imprime datos.
+    $tmpBase = if($env:TEMP){$env:TEMP}else{[IO.Path]::GetTempPath()}
+    $tmp = Join-Path $tmpBase ("gslb_verify_" + [guid]::NewGuid().ToString('N') + '.sql')
+    $prev=$env:BACKUP_ENC_PWD
+    try {
+        $env:BACKUP_ENC_PWD=$BackupPassword
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\restore-database.ps1') -BackupFile $file -DbName '__nonexistent__' -Password $BackupPassword 2>&1 | Out-Null
+        # restore-database intenta restaurar; usamos verificación manual de HMAC via script .NET inline
+    } catch { }
+    finally { if($null -ne $prev){$env:BACKUP_ENC_PWD=$prev}else{Remove-Item Env:BACKUP_ENC_PWD -ErrorAction SilentlyContinue}; if(Test-Path $tmp){Remove-Item $tmp -Force} }
+    # Verificación de HMAC/format sin restaurar: usar .NET
+    $bytes=[IO.File]::ReadAllBytes($file)
+    if($bytes.Length -lt 54){ throw 'Backup truncado.' }
+    if([Text.Encoding]::ASCII.GetString($bytes,0,4) -ne 'GSLB'){ throw 'Magic inválido.' }
+    $ver=[BitConverter]::ToInt16($bytes,4); if($ver -ne 1){ throw 'Versión no soportada.' }
+    $saltLen=[BitConverter]::ToInt16($bytes,6)
+    $salt=New-Object byte[] $saltLen; [Array]::Copy($bytes,8,$salt,0,$saltLen)
+    $iv=New-Object byte[] 16; [Array]::Copy($bytes,8+$saltLen,$iv,0,16)
+    $ctLen=$bytes.Length-(8+$saltLen+16+32); $ct=New-Object byte[] $ctLen; [Array]::Copy($bytes,8+$saltLen+16,$ct,0,$ctLen)
+    $stored=New-Object byte[] 32; [Array]::Copy($bytes,$bytes.Length-32,$stored,0,32)
+    $kdf=[Security.Cryptography.Rfc2898DeriveBytes]::new([Text.Encoding]::UTF8.GetBytes($BackupPassword),$salt,100000,[Security.Cryptography.HashAlgorithmName]::SHA256)
+    $null=$kdf.GetBytes(32); $macKey=$kdf.GetBytes(32)
+    $h=[Security.Cryptography.HMACSHA256]::new($macKey).ComputeHash($iv+$ct)
+    for($i=0;$i -lt 32;$i++){ if($h[$i] -ne $stored[$i]){ throw 'HMAC inválido: contraseña incorrecta o archivo alterado.' } }
+    Write-Host "OK: backup verificado (formato+HMAC): $file" -ForegroundColor Green
+}
+function Restore-Backup([string]$file,[string]$target,[string]$u=$RootUser,[string]$p=$RootPassword){
+    Assert-SafeDbName $target 'TargetDb'; Assert-RealAllowed $target; Ensure-Target $target
+    if(-not $BackupPassword){ throw 'Falta BackupPassword.' }
+    $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\restore-database.ps1'),'-BackupFile',$file,'-DbName',$target,'-User',$u,'-Password',$BackupPassword)
+    $prev=$env:MYSQL_PWD; $prevSet = Test-Path Env:MYSQL_PWD
+    $prevEmpty=$env:MYSQL_PWD_EXPLICIT_EMPTY; $prevEmptySet=Test-Path Env:MYSQL_PWD_EXPLICIT_EMPTY
+    try {
+        if([string]::IsNullOrEmpty($p)){ Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue; $env:MYSQL_PWD_EXPLICIT_EMPTY='1' }
+        else { $env:MYSQL_PWD = "$p"; Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue }
+        & powershell @args
+    } finally {
+        if($prevSet){$env:MYSQL_PWD=$prev}else{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
+        if($prevEmptySet){$env:MYSQL_PWD_EXPLICIT_EMPTY=$prevEmpty}else{Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue}
+    }
+    if($LASTEXITCODE -ne 0){ throw 'Fallo restore.' }
+}
+function Verify-Migration([string]$src,[string]$dst){
+    $vArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\verify-migration.ps1'),'-SourceDb',$src,'-TargetDb',$dst,'-RootUser',$RootUser)
+    if($RootPassword){ $vArgs += @('-RootPassword',$RootPassword) }
+    & powershell @vArgs
+    if($LASTEXITCODE -ne 0){ throw 'Verificación de migración falló.' }
+}
+function Invoke-Rollback([string]$target,[string]$rollbackBackup){
+    Assert-RealAllowed $target
+    if(-not $rollbackBackup){ throw 'Rollback requiere -BackupFile con respaldo pre-migración del destino.' }
+    Test-Backup $rollbackBackup
+    Restore-Backup $rollbackBackup $target
+    Write-Host "OK: rollback restaurado en $target" -ForegroundColor Green
+}
+function Synthetic-Test {
+    $src='gsl_mig_src_test'; $dst='gsl_mig_dst_test'
+    Write-Host '== Synthetic migration test ==' -ForegroundColor Cyan
+    Write-Host 'STAGE:create-src'
+    # build source from schema+migrations+synthetic data
+    Invoke-MySql '' "DROP DATABASE IF EXISTS ``$src``; CREATE DATABASE ``$src`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" | Out-Null
+    cmd /c "`"$mysql`" -u $RootUser $src < `"$root\db\schema.sql`"" | Out-Null
+    Get-ChildItem (Join-Path $root 'db\migrations') -Filter *.sql | Sort Name | % { cmd /c "`"$mysql`" -u $RootUser $src < `"$($_.FullName)`"" | Out-Null }
+    $seed = @('SET NAMES utf8mb4;')
+    for($b=1;$b -le 13;$b++){ for($n=1;$n -le 12;$n++){ $id='{0}-{1:00}' -f $b,$n; $seed += "INSERT INTO lockers(id,block_no,locker_no,status) VALUES('$id',$b,$n,'Disponible');" } }
+    $seed += "INSERT INTO users(username,display_name,password_hash,role,active,session_version) VALUES('admin.test','Admin Test','`$2y`$10`$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWX0123456789ab','administrador',1,1);"
+    $seed += "INSERT INTO users(username,display_name,password_hash,role,active,session_version) VALUES('oper.test','Oper Test','`$2y`$10`$abcdefghijklmnopqrstuvABCDEFGHIJKLMNOPQRSTUVWX0123456789ab','operador',1,1);"
+    $seed += "UPDATE lockers SET status='Asignado',person_name='Sintético A',department='QA',supervisor='SUP',condition_label='Bueno',assigned_date='2026-01-01',delivered_by='Admin',document='DOC1',phone='0001' WHERE id='1-01';"
+    $seed += "INSERT INTO movements(action_name,locker_id,person_name,actor_id,actor_name,detail,snapshot_before,snapshot_after) VALUES('Asignación','1-01','Sintético A',1,'Admin Test','seed','{}','{}');"
+    $tmpBase = if($env:TEMP){$env:TEMP}else{[IO.Path]::GetTempPath()}
+    $sf = Join-Path $tmpBase ("gsl_mig_seed_"+[guid]::NewGuid().ToString('N')+'.sql')
+    if([string]::IsNullOrWhiteSpace($sf)){ throw 'Ruta temporal vacía para seed.' }
+    [IO.File]::WriteAllLines($sf,$seed,[Text.UTF8Encoding]::new($false))
+    cmd /c "`"$mysql`" -u $RootUser $src < `"$sf`"" | Out-Null
+    if(Test-Path -LiteralPath $sf){ Remove-Item -LiteralPath $sf -Force }
+
+    Write-Host 'STAGE:backup'
+    # Local XAMPP default: root without password. Use explicit env-provided creds when set.
+    $bkUser = 'root'; $bkPass = if($env:MIGRATION_DB_PASSWORD){$env:MIGRATION_DB_PASSWORD}elseif($RootPassword){$RootPassword}else{''}
+    $bk = New-Backup $src $bkUser $bkPass
+    Write-Host 'STAGE:verify-backup'
+    Test-Backup $bk
+    Write-Host 'STAGE:restore'
+    Invoke-MySql '' "DROP DATABASE IF EXISTS ``$dst``; CREATE DATABASE ``$dst`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" | Out-Null
+    if($AppUser){ try { Invoke-MySql '' "GRANT ALL PRIVILEGES ON ``$dst``.* TO '$AppUser'@'localhost'; GRANT ALL PRIVILEGES ON ``$dst``.* TO '$AppUser'@'%'; FLUSH PRIVILEGES;" | Out-Null } catch {} }
+    Restore-Backup $bk $dst $bkUser $bkPass
+    Write-Host 'STAGE:verify'
+    Verify-Migration $src $dst
+
+    # rollback test: damage target then restore pre-migration backup (same backup here as rollback demo)
+    Write-Host 'STAGE:rollback-sim'
+    Invoke-MySql $dst "INSERT INTO movements(action_name,locker_id,person_name,actor_id,actor_name,detail,snapshot_before,snapshot_after) VALUES('Prueba','1-01','Sintético A',1,'Admin Test','drift','{}','{}');" | Out-Null
+    Restore-Backup $bk $dst $bkUser $bkPass
+    Verify-Migration $src $dst
+    Invoke-MySql '' "DROP DATABASE IF EXISTS ``$src``; DROP DATABASE IF EXISTS ``$dst``" | Out-Null
+    Write-Host "SYNTHETIC TEST OK. Backup=$bk" -ForegroundColor Green
+}
+
+switch($Action){
+    'backup' { if(-not $SourceDb){throw 'SourceDb requerido'}; $b=New-Backup $SourceDb $RootUser $RootPassword; Write-Host "BACKUP: $b" }
+    'verify-backup' { if(-not $BackupFile){throw 'BackupFile requerido'}; Test-Backup $BackupFile }
+    'restore' { if(-not $TargetDb -or -not $BackupFile){throw 'TargetDb y BackupFile requeridos'}; Restore-Backup $BackupFile $TargetDb $RootUser $RootPassword; Write-Host 'RESTORE OK' }
+    'verify' { if(-not $SourceDb -or -not $TargetDb){throw 'SourceDb y TargetDb requeridos'}; Verify-Migration $SourceDb $TargetDb }
+    'rollback' { if(-not $TargetDb -or -not $BackupFile){throw 'TargetDb y BackupFile requeridos'}; Invoke-Rollback $TargetDb $BackupFile }
+    'synthetic-test' { Synthetic-Test }
+}
