@@ -434,10 +434,11 @@ try {
             'historyPage'=>$page,'serverTime'=>date(DATE_ATOM)]);
     }
     // Endpoint acta de asignación: genera/descarga el acta de un locker asignado identificado exactamente.
-    if ($method==='POST' && $resource==='assignment-certificate') {
+    if ($resource === 'assignment-certificate') {
+        if ($method !== 'POST') fail('Ruta no permitida.', 405);
+        if (!csrf_valid((string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''))) fail('Sesión del formulario vencida. Recarga la página.', 403);
         if (!$isAdmin) fail('No tiene permiso para generar el acta de asignación.', 403);
         try {
-            $db=db();
             $lockerId = field($body, 'locker_id', 12, true);
             // Consultar el locker asignado EXACTAMENTE por su identificador (nunca el último global).
             $stmt = $db->prepare("SELECT l.id AS locker_id, l.block_no, l.locker_no, l.person_name, l.department, l.supervisor, l.assigned_date, l.document, l.phone FROM lockers l WHERE l.id=? AND l.status='Asignado' LIMIT 1");
