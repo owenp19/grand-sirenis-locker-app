@@ -599,14 +599,49 @@ function openTransfer(id=''){const a=allocated(),free=available();if(!a.length||
 function openStatus(id=''){const list=S.lockers.filter(l=>l.status!=='Asignado').sort(compare);if(!list.length){notify('No hay lockers sin asignación.',true);return}modal('Cambiar estado físico',`<div class="form-note warn">Un locker asignado no se puede poner en «Disponible» desde aquí. Primero debes liberarlo. Los datos contradictorios requieren validación.</div><div class="form-grid">${item('Locker','locker','select',select(list.map(l=>[l.id,`${l.id} · ${l.status}`]),id||list[0].id),'required')}${item('Nuevo estado','status','select',select(['Disponible','Sin llave','Dañado','Bloqueado','Ocupado','Revisión'],'Bloqueado'),'required')}${by()}${notes(true)}</div>`, 'status','Actualizar estado')}
 function openEdit(id){const l=get(id);if(!l||l.status!=='Asignado')return;modal(`Editar asignación · ${l.id}`,`<div class="form-note">Cada corrección se guarda en la bitácora, con sus datos anteriores y nuevos. Para cambiar de titular, libera y realiza una nueva asignación.</div><input type="hidden" name="locker" value="${esc(l.id)}"><div class="form-grid">${item('Nombre y apellidos','name','text',l.name,'required maxlength="160"',true)}${item('Departamento','department','text',l.department,'required maxlength="120"')}${item('Jefe inmediato','supervisor','text',l.supervisor,'maxlength="160"')}${item('Documento de identidad','document','text',l.document||'','required maxlength="30"')}${item('Teléfono','phone','tel',l.phone||'','maxlength="30" required')}${item('Fecha de entrega verificada','date','date',l.date||now(),'required')}${item('Condición física','condition','select',select(['Bueno','Regular','Malo'],l.condition||'Bueno'),'required')}${by()}${notes(true)}</div>`, 'edit','Guardar corrección')}
 function openReconcile(id){const l=get(id);if(!l||l.status==='Asignado')return;const options=['Disponible','Asignado','Sin llave','Dañado','Bloqueado','Ocupado','Revisión'];modal(`Verificar · ${id}`,`<div class="form-note warn">Estado de origen: ${esc(l.originalStatus||'no disponible')} · Titular registrado: ${esc(l.name||'sin nombre')}. Antes de marcar disponible, verifica físicamente la llave y la entrega.</div><input type="hidden" name="locker" value="${esc(l.id)}"><div class="form-grid">${item('Estado confirmado','status','select',select(options,l.status),'required')}${by()}${notes(true)}</div>`, 'reconcile','Confirmar validación')}
-function openDetail(id){
+function movementIcon(type){
+  const map={'Asignación':'user-plus','Liberación':'key-round','Traslado':'arrow-right-left','Estado físico':'wrench','Corrección':'pencil','Validación':'shield-check'};
+  return map[type]||'history';
+}
+async function loadLockerTimeline(id,append=false){
+  const host=el('lockerTimeline'); if(!host) return;
+  const offset=append?(Number(host.dataset.offset)||0):0;
+  const more=host.querySelector('[data-action="lockerTimelineMore"]');
+  if(more){more.disabled=true;more.textContent='Cargando…';}
+  try{
+    const d=await request('locker-movements',null,{locker_id:id,limit:10,offset});
+    if(id!==host.dataset.locker) return;
+    const items=Array.isArray(d.movements)?d.movements:[];
+    const list=host.querySelector('.locker-timeline-list');
+    const html=items.map(m=>`<article class="locker-tl-item"><span class="locker-tl-icon" aria-hidden="true">${icon(movementIcon(m.type))}</span><div class="locker-tl-body"><div class="locker-tl-top"><strong>${esc(m.type||'Movimiento')}</strong><time datetime="${esc(m.at||'')}">${fmt(m.at)} · ${esc(fmtClock(m.at)||'')}</time></div><p class="locker-tl-desc">${esc(m.description||'—')}</p><div class="locker-tl-meta"><span>Locker: <b>${esc(m.locker||id)}</b></span>${m.from||m.to?`<span>Estado: ${esc(m.from||'—')} → ${esc(m.to||'—')}</span>`:''}${m.by?`<span>Responsable: ${esc(m.by)}</span>`:''}</div></div></article>`).join('');
+    if(append&&list) list.insertAdjacentHTML('beforeend',html);
+    else if(list) list.innerHTML=html||`<div class="empty"><span class="empty-icon">${icon('history')}</span>No hay movimientos registrados para este locker.</div>`;
+    host.dataset.offset=String(offset+items.length);
+    host.dataset.hasMore=d.hasMore?'1':'0';
+    const wrap=host.querySelector('.locker-tl-more');
+    if(wrap) wrap.innerHTML=d.hasMore?button('lockerTimelineMore','Cargar más','btn btn-sm',id,'chevron-down'):'';
+  }catch(e){
+    if(!append&&host.querySelector('.locker-tl-list')) host.querySelector('.locker-tl-list').innerHTML=`<div class="empty"><span class="empty-icon">${icon('triangle-alert')}</span>${esc(e.message||'No se pudo cargar el historial.')}</div>`;
+    else notify(e.message||'No se pudo cargar el historial.',true);
+  }
+}
+function openLockerDetailTab(id,tab){
+  const root=el('modalRoot');
+  if(!root) return;
+  root.querySelectorAll('[data-action="lockerDetailTab"]').forEach(b=>{const on=b.dataset.tab===tab;b.classList.toggle('is-active',on);b.setAttribute('aria-selected',on?'true':'false');});
+  root.querySelectorAll('.detail-panel').forEach(p=>p.classList.toggle('hidden',p.dataset.panel!==tab));
+}
+function openDetail(id,tab='detalle'){
   const l=get(id);if(!l)return;
   const labels=[['Código',l.id],['Bloque',l.block],['Estado operativo',l.status],['Colaborador',l.name||'Sin asignar'],['Departamento',l.department||'—'],['Jefe inmediato',l.supervisor||'—'],['Condición',l.condition||'—'],['Fecha de entrega',l.date?fmtDate(l.date):(l.dateRaw||'—')],['Entregado por',l.deliveredBy||'—'],['Antiguo titular',l.previousOwner||'—'],['Estado original',l.originalStatus||'—'],['Observaciones',l.reason||'—']];
   const actions=[];
   if(l.status==='Disponible'&&!l.name)actions.push(button('assign','Asignar','btn btn-primary',id,'plus'));
   if(l.status==='Asignado'){actions.push(button('edit','Editar','btn',id,'pencil'),button('release','Liberar','btn btn-primary',id,'key-round'),button('transfer','Trasladar','btn',id,'arrow-right-left'));if(S.user.isAdmin)actions.push(button('reprintCertificate','Reimprimir acta','btn',id,'printer'))}
   else{actions.push(button('reconcile','Verificar','btn',id,'shield-check'),button('status','Estado físico','btn btn-primary',id,'wrench'))}
-  modal(`Locker ${id}`,`<div class="detail-grid">${labels.map(([a,b])=>`<div class="detail"><div class="detail-label">${esc(a)}</div><div class="detail-value">${esc(b)}</div></div>`).join('')}</div><div class="form-note detail-note">La información original se mantiene en la base de datos. Las nuevas operaciones quedan registradas.</div><div class="detail-actions">${actions.join('')}</div>`);
+  const detail=`<div class="detail-grid">${labels.map(([a,b])=>`<div class="detail"><div class="detail-label">${esc(a)}</div><div class="detail-value">${esc(b)}</div></div>`).join('')}</div><div class="form-note detail-note">La información original se mantiene en la base de datos. Las nuevas operaciones quedan registradas.</div><div class="detail-actions">${actions.join('')}</div>`;
+  const timeline=`<div class="locker-timeline" id="lockerTimeline" data-locker="${esc(id)}" data-offset="0" data-has-more="0"><div class="locker-timeline-list"><div class="empty"><span class="empty-icon">${icon('history')}</span>Cargando historial…</div></div><div class="locker-tl-more"></div></div>`;
+  modal(`Locker ${id}`,`<div class="detail-tabs" role="tablist" aria-label="Detalle de locker"><button type="button" class="detail-tab${tab==='detalle'?' is-active':''}" data-action="lockerDetailTab" data-id="${esc(id)}" data-tab="detalle" role="tab" aria-selected="${tab==='detalle'}">Detalle</button><button type="button" class="detail-tab${tab==='historial'?' is-active':''}" data-action="lockerDetailTab" data-id="${esc(id)}" data-tab="historial" role="tab" aria-selected="${tab==='historial'}">Historial del locker</button></div><section class="detail-panel${tab==='detalle'?'':' hidden'}" data-panel="detalle">${detail}</section><section class="detail-panel${tab==='historial'?'':' hidden'}" data-panel="historial">${timeline}</section>`);
+  loadLockerTimeline(id,false);
 }
 function exportData(type){window.location.href=`api.php?resource=export&type=${encodeURIComponent(type)}`}
 async function reprintCertificate(id){
@@ -672,7 +707,7 @@ async function refreshDashboard(){
   finally{const next=document.querySelector('[data-action="refresh"]');if(next){next.disabled=false;next.removeAttribute('aria-busy')}}
 }
 function handle(action,id=''){
-  if(action==='close'){close();return}if(action==='assign'){openAssign(id);return}if(action==='release'){openRelease(id);return}if(action==='transfer'){openTransfer(id);return}if(action==='status'){openStatus(id);return}if(action==='edit'){openEdit(id);return}if(action==='reconcile'){openReconcile(id);return}if(action==='detail'){openDetail(id);return}if(action==='reprintCertificate'){reprintCertificate(id);return}if(action==='offboarding-search'){offboardingSearch();return}if(action==='offboarding-select'){offboardingSelect(id);return}if(action==='offboarding-confirm'){offboardingConfirm();return}if(action==='offboarding-print'){window.print();return}if(action==='offboarding-cancel'){offboardingCancel();return}if(action==='historyMore'){loadHistoryPage((S.historyPage||1)+1).catch(()=>notify('No se pudieron cargar más movimientos.',true));return}
+  if(action==='close'){close();return}if(action==='assign'){openAssign(id);return}if(action==='release'){openRelease(id);return}if(action==='transfer'){openTransfer(id);return}if(action==='status'){openStatus(id);return}if(action==='edit'){openEdit(id);return}if(action==='reconcile'){openReconcile(id);return}if(action==='detail'){openDetail(id);return}if(action==='reprintCertificate'){reprintCertificate(id);return}if(action==='lockerDetailTab'){openLockerDetailTab(id,window.__lockerTab||'detalle');return}if(action==='lockerTimelineMore'){loadLockerTimeline(id,true);return}if(action==='offboarding-search'){offboardingSearch();return}if(action==='offboarding-select'){offboardingSelect(id);return}if(action==='offboarding-confirm'){offboardingConfirm();return}if(action==='offboarding-print'){window.print();return}if(action==='offboarding-cancel'){offboardingCancel();return}if(action==='historyMore'){loadHistoryPage((S.historyPage||1)+1).catch(()=>notify('No se pudieron cargar más movimientos.',true));return}
   if(action==='block'){go('lockers',true,{block:id});return}
   if(action==='filterStatus'){go('lockers',true,{filter:id});return}
   if(action==='viewAvailable'){go('lockers',true,{filter:'Disponible'});return}
@@ -833,7 +868,7 @@ function changePassword(){
   .catch(e => { notify(e.message||'Error inesperado.',true); });
 }
 
-document.addEventListener('click',e=>{const nav=e.target.closest('[data-page]');if(nav){go(nav.dataset.page);return}const b=e.target.closest('[data-action]');if(b){handle(b.dataset.action,b.dataset.id||'');return}if(e.target.id==='overlay')close()});
+document.addEventListener('click',e=>{const nav=e.target.closest('[data-page]');if(nav){go(nav.dataset.page);return}const b=e.target.closest('[data-action]');if(b){if(b.dataset.action==='lockerDetailTab')window.__lockerTab=b.dataset.tab||'detalle';handle(b.dataset.action,b.dataset.id||'');return}if(e.target.id==='overlay')close()});
 document.addEventListener('change',e=>{if(e.target?.classList?.contains('offboarding-locker-check'))offboardingToggle(e.target)});
 document.addEventListener('input',e=>{
   const t=e.target;

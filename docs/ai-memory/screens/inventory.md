@@ -31,6 +31,7 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 - Verificado con Playwright real (sesión aislada, 1280×620): scroll del modal, acta tras asignar, tabla en "Asignado" sin recargar, tabla en "Disponible" tras liberar y **0 errores 409**. Datos de prueba restaurados.
 
 - 2026-11-29: Detalle de locker asignado (admin) permite “Reimprimir acta”: reutiliza `api.php?resource=assignment-certificate` + `assets/certificate.html`; sin nueva asignación/movimiento/PII en URL.
+- 2026-11-29: Detalle locker incluye pestaña “Historial del locker”: GET `api.php?resource=locker-movements&locker_id=&limit=&offset=` (PDO, paginado 10, orden `created_at DESC,id DESC`), incluye traslados origen/destino; muestra fecha/tipo/descripción/estado anterior-posterior/responsable; sin PII ni snapshots. Botón “Cargar más”, estado vacío.
 
 ## Corrección transfer (2026-11-29)
 - `public/api.php` rama `transfer`: ahora transfiere `document` y `phone` al destino y los limpia en origen (`document=NULL, phone=NULL`), conservando bloqueo ordenado, transacción, validación origen Asignado/destino Disponible, historial `Traslado` y snapshots.

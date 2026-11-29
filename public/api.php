@@ -424,6 +424,43 @@ try {
             'movements'=>rows_movements($db, $limit, ($page - 1) * $limit),
             'historyPage'=>$page,'serverTime'=>date(DATE_ATOM)]);
     }
+    // Historial individual por locker (paginado, sin PII/snapshots).
+    if ($method === 'GET' && $resource === 'locker-movements') {
+        $lockerId = trim((string) ($_GET['locker_id'] ?? ''));
+        if ($lockerId === '' || !preg_match('/^\d{1,2}-\d{2}$/', $lockerId)) fail('Locker no válido.', 400);
+        $exists = $db->prepare('SELECT 1 FROM lockers WHERE id = ? LIMIT 1');
+        $exists->execute([$lockerId]);
+        if (!$exists->fetchColumn()) fail('No se encontró el locker.', 404);
+        $limit = max(1, min(20, (int) ($_GET['limit'] ?? 10)));
+        $offset = max(0, (int) ($_GET['offset'] ?? 0));
+        $q = $db->prepare("SELECT id, action_name, locker_id, actor_name, detail, from_status, to_status, DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s') AS at
+            FROM movements
+            WHERE locker_id = ? OR locker_id = CONCAT(?, ' → ', ?) OR locker_id LIKE CONCAT(?, ' → %') OR locker_id LIKE CONCAT('% → ', ?)
+            ORDER BY created_at DESC, id DESC
+            LIMIT ? OFFSET ?");
+        $q->bindValue(1, $lockerId);
+        $q->bindValue(2, $lockerId);
+        $q->bindValue(3, $lockerId);
+        $q->bindValue(4, $lockerId);
+        $q->bindValue(5, $lockerId);
+        $q->bindValue(6, $limit, PDO::PARAM_INT);
+        $q->bindValue(7, $offset, PDO::PARAM_INT);
+        $q->execute();
+        $rows = [];
+        while ($r = $q->fetch()) {
+            $rows[] = [
+                'id' => (int) $r['id'],
+                'type' => $r['action_name'],
+                'locker' => $r['locker_id'],
+                'by' => $r['actor_name'],
+                'description' => $r['detail'] ?? '',
+                'from' => $r['from_status'] ?? '',
+                'to' => $r['to_status'] ?? '',
+                'at' => $r['at'] ?? '',
+            ];
+        }
+        respond(['ok' => true, 'lockerId' => $lockerId, 'movements' => $rows, 'limit' => $limit, 'offset' => $offset, 'hasMore' => count($rows) === $limit]);
+    }
     // Endpoint acta de asignación: genera/descarga el acta de un locker asignado identificado exactamente.
     if ($resource === 'assignment-certificate') {
         if ($method !== 'POST') fail('Ruta no permitida.', 405);
