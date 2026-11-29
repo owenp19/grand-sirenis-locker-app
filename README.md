@@ -6,6 +6,12 @@ Aplicación local, ligera y segura para gestionar lockers de colaboradores de ho
   <img src="public/assets/image/grand-sirenis-locker-app-logo-white.png" alt="Grand Sirenis Locker App" width="200">
 </p>
 
+<p align="center">
+  <img src="public/assets/image/grand-sirenis-locker-app-hero-page.png" alt="Pantalla hero" width="32%">
+  <img src="public/assets/image/grand-sirenis-locker-app-login-page.png" alt="Pantalla login" width="32%">
+  <img src="public/assets/image/grand-sirenis-locker-app-dashboard.png" alt="Pantalla dashboard" width="32%">
+</p>
+
 ## 1. Descripción
 
 Grand Sirenis Locker App centraliza la operación administrativa de casilleros. Permite consultar ocupación, gestionar asignaciones, registrar movimientos con auditoría, atender lockers que requieren intervención y generar actas/exportaciones para uso operativo. Está pensada para ejecución local o intranet privada (XAMPP/servidor interno), no para exposición pública directa.
@@ -148,16 +154,7 @@ node --check public/assets/js/app.js
 
 `test:e2e:isolated` usa base aislada mediante `scripts/setup-test-db.ps1` y `scripts/run-e2e.ps1`. No se incluyen resultados de pruebas en este README porque dependen del entorno y no fueron ejecutados en esta actualización.
 
-## 11. Despliegue en Hostinger / producción
-
-Resumen: usar DocumentRoot a `public/`, mantener `private/`, `db/`, `.env`, backups y scripts fuera del webroot público; habilitar HTTPS, PHP 8.2+ y extensiones requeridas; aplicar migraciones antes de exponer. Ver guía detallada: [`docs/deploy.md`](docs/deploy.md).
-
-Empaquetado de producción:
-```powershell
-npm run package:production
-```
-
-## 12. Limitaciones conocidas
+## 11. Limitaciones conocidas
 
 - Diseñada para uso local/intranet; no endurecida para internet abierto sin revisión adicional.
 - Exportaciones XLSX de inventario/historial requieren PhpSpreadsheet (`vendor/`) y plantillas en `private/templates/`.
