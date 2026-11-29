@@ -46,12 +46,14 @@ function gs_excel_prepare_row(Worksheet $sheet, int $row, int $templateLastRow, 
     $sheet->getRowDimension($row)->setRowHeight($height);
 }
 
-/** Ajusta rango de la tabla existente, manteniendo filtros y diseño. */
+/** Aplica AutoFilter de hoja y elimina tablas estructuradas para evitar XML incompatible en Excel. */
 function gs_excel_table_range(Worksheet $sheet, string $lastColumn, int $lastRow): void
 {
+    $range = 'A6:' . $lastColumn . max(7, $lastRow);
     foreach ($sheet->getTableCollection() as $table) {
-        $table->setRange('A6:' . $lastColumn . max(7, $lastRow));
+        $sheet->removeTableByName($table->getName());
     }
+    $sheet->setAutoFilter($range);
 }
 
 /** Refresca fuentes de gráficos del modelo al ampliarse bloques o fechas. */

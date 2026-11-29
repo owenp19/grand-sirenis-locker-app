@@ -125,7 +125,7 @@ mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/004_proteccion_movimie
 mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/006_integridad_estado_titular.sql
 ```
 
-**No ejecutes** `001`, `002`, `003`, `007` ni `008` en una base nueva: roles, índices, `document`, `phone` y `session_version` ya están en `schema.sql`.
+**No ejecutes** `001`, `002`, `003`, `007`, `008` ni `009` en una base nueva: roles, índices, `document`, `phone`, `session_version` y `offboarding_manage` ya están en `schema.sql`.
 
 ### 3.4 Actualización de instalación existente
 
@@ -140,7 +140,18 @@ mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/005_privilegios_minimo
 mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/006_integridad_estado_titular.sql
 mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/007_locker_document_phone.sql
 mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/008_users_session_version.sql
+mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/009_users_offboarding_permission.sql
 ```
+
+Antes de `009`, confirmar si la columna ya existe (instalaciones nuevas o ya migradas la tienen; no ejecutar ALTER duplicado):
+
+```sql
+SELECT COUNT(*) AS has_offboarding_manage
+FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'offboarding_manage';
+```
+
+Si devuelve `1`, omite `009`. Si devuelve `0`, ejecútala; es idempotente y compatible con MariaDB 10.4+/Hostinger, y no modifica usuarios ni permisos existentes.
 
 - `005` es opcional: quita `DELETE` al usuario de la app, requiere cuenta administrativa y **no debe ejecutarse con el usuario de aplicación**. Ajustar el host (`'localhost'` / `'127.0.0.1'` / `'%'`) según `SHOW GRANTS`.
 - Antes de la `006`, comprobar que no hay datos incoherentes:

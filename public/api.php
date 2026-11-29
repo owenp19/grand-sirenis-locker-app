@@ -317,11 +317,16 @@ function do_action(PDO $db, array $user, string $action, array $d): array {
             $id=field($d,'locker',12,true); $l=need_locker(get_lock($db,$id));
             if ($l['status']!=='Asignado') fail('Solo se editan asignaciones activas.',409);
             $name=field($d,'name',160,true);$dept=field($d,'department',120,true);$sup=field($d,'supervisor',160);
+            $document=field($d,'document',30,true);$phone=field($d,'phone',30,true);
             $cond=status_allowed(field($d,'condition',30,true), ['Bueno','Regular','Malo']);
             $date=valid_date(field($d,'date',10,true),true);
             if ($notes==='') fail('Escribe la razón de la corrección para auditoría.');
-            $db->prepare('UPDATE lockers SET person_name=?,department=?,supervisor=?,condition_label=?,assigned_date=?,date_invalid=0 WHERE id=?')
-               ->execute([$name,$dept,$sup,$cond,$date,$id]);
+            $oldName=trim((string)($l['person_name']??'')); $oldDoc=trim((string)($l['document']??''));
+            $nameChanged=mb_strtolower($name,'UTF-8')!==mb_strtolower($oldName,'UTF-8');
+            $docChanged=mb_strtolower($document,'UTF-8')!==mb_strtolower($oldDoc,'UTF-8');
+            if ($nameChanged && $docChanged) fail('Para sustituir al colaborador, libera el locker y realiza una nueva asignación.',409);
+            $db->prepare('UPDATE lockers SET person_name=?,document=?,phone=?,department=?,supervisor=?,condition_label=?,assigned_date=?,date_invalid=0 WHERE id=?')
+               ->execute([$name,$document,$phone,$dept,$sup,$cond,$date,$id]);
             $after=get_lock($db,$id);
             save_movement($db,$user,'Corrección',$id,$name,"Datos corregidos por $by. Titular anterior: {$l['person_name']}. $notes",$l,$after);
             $message="Datos del locker $id actualizados.";

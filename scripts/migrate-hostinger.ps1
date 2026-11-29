@@ -85,30 +85,27 @@ function Test-Backup([string]$file){
     if([string]::IsNullOrWhiteSpace($file)){ throw 'BackupFile vacío.' }
     if(-not (Test-Path -LiteralPath $file)){ throw "Backup no existe: $file" }
     if(-not $BackupPassword){ throw 'Falta BackupPassword para verificación.' }
-    # Verifica integridad descifrando a temp y eliminando; no imprime datos.
-    $tmpBase = if($env:TEMP){$env:TEMP}else{[IO.Path]::GetTempPath()}
-    $tmp = Join-Path $tmpBase ("gslb_verify_" + [guid]::NewGuid().ToString('N') + '.sql')
-    $prev=$env:BACKUP_ENC_PWD
-    try {
-        $env:BACKUP_ENC_PWD=$BackupPassword
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\restore-database.ps1') -BackupFile $file -DbName '__nonexistent__' -Password $BackupPassword 2>&1 | Out-Null
-        # restore-database intenta restaurar; usamos verificación manual de HMAC via script .NET inline
-    } catch { }
-    finally { if($null -ne $prev){$env:BACKUP_ENC_PWD=$prev}else{Remove-Item Env:BACKUP_ENC_PWD -ErrorAction SilentlyContinue}; if(Test-Path $tmp){Remove-Item $tmp -Force} }
-    # Verificación de HMAC/format sin restaurar: usar .NET
+    # Verificación solo lectura: formato+estructura+tamaños+HMAC; sin MySQL, sin restauración, sin SQL temporal.
     $bytes=[IO.File]::ReadAllBytes($file)
-    if($bytes.Length -lt 54){ throw 'Backup truncado.' }
-    if([Text.Encoding]::ASCII.GetString($bytes,0,4) -ne 'GSLB'){ throw 'Magic inválido.' }
-    $ver=[BitConverter]::ToInt16($bytes,4); if($ver -ne 1){ throw 'Versión no soportada.' }
+    if($bytes.Length -lt 54){ throw 'Backup truncado o inválido.' }
+    if([Text.Encoding]::ASCII.GetString($bytes,0,4) -ne 'GSLB'){ throw 'Formato de backup inválido.' }
+    $ver=[BitConverter]::ToInt16($bytes,4); if($ver -ne 1){ throw 'Versión de backup no soportada.' }
     $saltLen=[BitConverter]::ToInt16($bytes,6)
+    if($saltLen -le 0){ throw 'Backup inválido: salt.' }
+    $minLen = 8 + $saltLen + 16 + 1 + 32
+    if($bytes.Length -lt $minLen){ throw 'Backup truncado o inválido.' }
     $salt=New-Object byte[] $saltLen; [Array]::Copy($bytes,8,$salt,0,$saltLen)
     $iv=New-Object byte[] 16; [Array]::Copy($bytes,8+$saltLen,$iv,0,16)
-    $ctLen=$bytes.Length-(8+$saltLen+16+32); $ct=New-Object byte[] $ctLen; [Array]::Copy($bytes,8+$saltLen+16,$ct,0,$ctLen)
+    $ctLen=$bytes.Length-(8+$saltLen+16+32)
+    if($ctLen -le 0){ throw 'Backup truncado o inválido.' }
+    $ct=New-Object byte[] $ctLen; [Array]::Copy($bytes,8+$saltLen+16,$ct,0,$ctLen)
     $stored=New-Object byte[] 32; [Array]::Copy($bytes,$bytes.Length-32,$stored,0,32)
     $kdf=[Security.Cryptography.Rfc2898DeriveBytes]::new([Text.Encoding]::UTF8.GetBytes($BackupPassword),$salt,100000,[Security.Cryptography.HashAlgorithmName]::SHA256)
     $null=$kdf.GetBytes(32); $macKey=$kdf.GetBytes(32)
-    $h=[Security.Cryptography.HMACSHA256]::new($macKey).ComputeHash($iv+$ct)
-    for($i=0;$i -lt 32;$i++){ if($h[$i] -ne $stored[$i]){ throw 'HMAC inválido: contraseña incorrecta o archivo alterado.' } }
+    $hmac=[Security.Cryptography.HMACSHA256]::new($macKey)
+    try { $h=$hmac.ComputeHash($iv+$ct) } finally { $hmac.Dispose(); $kdf.Dispose() }
+    $diff=0; for($i=0;$i -lt 32;$i++){ $diff = $diff -bor ($h[$i] -bxor $stored[$i]) }
+    if($diff -ne 0){ throw 'HMAC inválido: contraseña incorrecta o archivo alterado.' }
     Write-Host "OK: backup verificado (formato+HMAC): $file" -ForegroundColor Green
 }
 function Restore-Backup([string]$file,[string]$target,[string]$u=$RootUser,[string]$p=$RootPassword){
