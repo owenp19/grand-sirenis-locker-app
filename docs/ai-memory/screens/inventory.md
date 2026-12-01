@@ -6,7 +6,7 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 ## Archivos
 - `public/assets/js/app.js` — `lockersManagement()`, `tableLockers()`, `tablePeople()`, `filterControls()`.
 - `public/assets/css/management.css` — hero, chips, tabs tipo pill y tabla.
-- `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=inventory`) usando plantilla privada `private/templates/gestion_lockers.xlsx`; backup JSON intacto. XLSX sin tablas estructuradas (AutoFilter de hoja) para evitar reparación de Excel por `xl/tables/table*.xml`.
+- `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=inventory`) con plantilla `private/templates/gestion_lockers.xlsx`. JSON operativo separado (admin-only, sin PII sensible/snapshots, no respaldo BD completo).
 
 ## UI (2026-11-25 / 2026-11-29)
 - Hero navy con contadores: total de lockers, disponibles y no disponibles.

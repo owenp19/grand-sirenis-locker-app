@@ -13,8 +13,8 @@
 | Credencial | `users.password_hash` | Verificación de contraseña (`password_hash`/`password_verify`) | `login.php`, `register.php` | Solo backend | No |
 | Rol | `users.role` | Autorización (`administrador`/`operador`) | `bootstrap.php::is_admin()`, `register.php`, `api.php` | Backend | No |
 | Último ingreso | `users.last_login_at` | Control de acceso | `login.php` | Backend | No |
-| Locker / ubicación | `lockers.id`, `block_no`, `locker_no` | Inventario y trazabilidad | `api.php?resource=bootstrap`, `?resource=export&type=inventory` | Administrador y operador | Sí (CSV inventario, JSON respaldo) |
-| Titular del locker | `lockers.person_name` | Asignación operativa | `api.php` (`bootstrap`, `offboarding/getLockers`, `process`) | Administrador y operador | Sí |
+| Locker / ubicación | `lockers.id`, `block_no`, `locker_no` | Inventario y trazabilidad | `api.php?resource=bootstrap`, `?resource=export&type=inventory` | Administrador y operador en app; exportación admin-only | Sí (XLSX inventario, JSON operativo) |
+| Titular del locker | `lockers.person_name` | Asignación operativa | `api.php` (`bootstrap`, `offboarding/getLockers`, `process`) | Admin/operador según pantalla; offboarding por permiso | Sí (XLSX/JSON operativo según campo) |
 | Departamento | `lockers.department` | Clasificación interna del titular | Ídem | Ídem | Sí |
 | Jefe inmediato | `lockers.supervisor` | Contacto/responsable interno (finalidad a validar) | Ídem | Ídem | Sí |
 | Condición física | `lockers.condition_label`, `status` | Estado del locker | Ídem | Ídem | Sí |
@@ -22,15 +22,15 @@
 | Entregó / titular previo | `lockers.delivered_by`, `previous_owner` | Trazabilidad de entregas y traslados | Ídem | Ídem | Sí |
 | Motivo / observaciones | `lockers.reason`, `change_from`, `change_to`, `original_status` | Registro de cambios y salidas | Ídem | Ídem | Sí |
 | Origen del dato | `lockers.source_row` | Procedencia de importación (fila de Excel) | Ídem | Ídem | Sí |
-| Movimientos | `movements.action_name`, `locker_id`, `person_name`, `actor_id`, `actor_name`, `detail` | Historial de asignación, liberación, traslado, estado, corrección y validación | `api.php?resource=bootstrap`, `?resource=export&type=history` | Administrador y operador | Sí (CSV historial, JSON respaldo) |
-| Snapshots | `movements.snapshot_before`, `snapshot_after` (JSON) | Evidencia del cambio | `api.php` (`save_movement`) | Administrador y operador | Sí dentro del respaldo JSON |
+| Movimientos | `movements.action_name`, `locker_id`, `person_name`, `actor_id`, `actor_name`, `detail` | Historial de asignación, liberación, traslado, estado, corrección y validación | `api.php?resource=bootstrap`, `?resource=export&type=history` | Administrador y operador en app; exportación admin-only | Sí (XLSX historial, JSON operativo) |
+| Snapshots | `movements.snapshot_before`, `snapshot_after` (JSON) | Evidencia del cambio | `api.php` (`save_movement`, allowlist) | Administrador y operador en app | No en JSON operativo; pueden existir en BD histórica |
 | Fecha del movimiento | `movements.created_at` | Orden cronológico y auditoría | Ídem | Ídem | Sí |
 
 ## 2. Registros históricos
 
 - `movements` conserva el historial; no se identificó endpoint de borrado en `api.php`.
-- La bitácora en pantalla muestra hasta 500 registros; la exportación CSV llega hasta 50 000 (`rows_movements`, `api.php:21-26`, `291-320`).
-- El respaldo JSON incluye `movementsTotal`, `movementsLimit` y `movementsTruncated` para transparencia cuando hay más de 50 000.
+- Bitácora en pantalla: carga paginada bajo demanda. Exportación historial XLSX admin-only, máx. 10000 filas por solicitud.
+- Exportación operativa JSON admin-only: incluye metadatos `movementsTotal`, `movementsLimit`, `movementsTruncated`; excluye PII sensible/snapshots por diseño y no sustituye respaldo completo MariaDB.
 - No hay política de retención documentada en el repositorio.
 
 ## 3. Información local (dispositivo del usuario)

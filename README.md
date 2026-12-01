@@ -66,8 +66,10 @@ Responsabilidades: `public/` expone UI/API; `private/` concentra lógica sensibl
 | Incidencias | Detección de inconsistencias y flujo de verificación/reconciliación. |
 | Salida de personal | Búsqueda de colaborador y liberación de lockers asociados; disponible para admin o usuario con permiso `offboarding.manage`. |
 | Certificados | Acta de asignación al asignar; reimpresión de acta para locker asignado (admin) usando la plantilla existente `public/assets/certificate.html`. |
-| Exportaciones | XLSX inventario e historial (admin, historial máx. 10000 filas por solicitud); respaldo JSON completo (admin). |
+| Exportaciones | XLSX inventario e historial (admin, historial máx. 10000 filas por solicitud); exportación operativa JSON (admin, sin PII sensible/documento/teléfono/snapshots; no sustituye respaldo completo de MariaDB). |
 | Configuración / Perfil / PWA | Preferencias locales, perfil/contraseña, instalación PWA, caché de assets estáticos, offline para shell estático. |
+
+> **Nota respaldos:** la exportación operativa JSON es para consulta/operación y no reemplaza respaldos completos. Los respaldos completos de MariaDB se realizan con scripts SQL cifrados (`scripts/backup-database.ps1` / `restore-database.ps1`).
 
 ## 5. Roles y permisos
 
@@ -78,7 +80,7 @@ Responsabilidades: `public/` expone UI/API; `private/` concentra lógica sensibl
 | Salida de personal | Sí | Solo si `offboarding_manage=1` en BD |
 | Crear usuarios | Sí | No |
 | Exportar inventario/historial XLSX | Sí | No |
-| Exportar respaldo JSON | Sí | No |
+| Exportar JSON operativo | Sí | No |
 | Generar/reimprimir acta de asignación | Sí | No |
 
 La autorización se valida en PHP; la UI oculta acciones, pero no es la fuente de seguridad.
@@ -153,11 +155,3 @@ node --check public/assets/js/app.js
 ```
 
 `test:e2e:isolated` usa base aislada mediante `scripts/setup-test-db.ps1` y `scripts/run-e2e.ps1`. No se incluyen resultados de pruebas en este README porque dependen del entorno y no fueron ejecutados en esta actualización.
-
-## 11. Limitaciones conocidas
-
-- Diseñada para uso local/intranet; no endurecida para internet abierto sin revisión adicional.
-- Exportaciones XLSX de inventario/historial requieren PhpSpreadsheet (`vendor/`) y plantillas en `private/templates/`.
-- Acta de asignación depende de ventana emergente/navegador para imprimir/guardar PDF.
-- El bloqueo de lockers es administrativo, no controla cerraduras físicas.
-- Algunas validaciones visuales/E2E dependen de entorno (PHP, MySQL, Playwright/Chromium).

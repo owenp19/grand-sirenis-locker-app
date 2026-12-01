@@ -23,14 +23,20 @@ Write-Host ""
 
 # --- PHP ---
 Write-Host "--- PHP ---" -ForegroundColor Yellow
-$php = Get-Command php -ErrorAction SilentlyContinue
-if ($php) {
-    $phpVersion = (& $php.Source -v 2>&1 | Select-Object -First 1)
-    Write-Host "PHP encontrado: $($php.Source)" -ForegroundColor Green
+$phpCmd = Get-Command php -ErrorAction SilentlyContinue
+$phpExe = $null
+if ($phpCmd) { $phpExe = $phpCmd.Source }
+elseif (Test-Path 'C:\xampp\php\php.exe') { $phpExe = 'C:\xampp\php\php.exe' }
+
+if ($phpExe) {
+    $phpVersion = (& $phpExe -v 2>&1 | Select-Object -First 1)
+    Write-Host "PHP encontrado: $phpExe" -ForegroundColor Green
     Write-Host "  $phpVersion" -ForegroundColor Gray
-    $modules = (& $php.Source -m 2>&1)
-    foreach ($req in @('PDO','pdo_mysql','session')) {
-        if ($modules -match $req) {
+    $modules = @(& $phpExe -m 2>&1)
+    # Extensiones requeridas por la app y por PhpSpreadsheet 5.12.0 (composer.lock)
+    $required = @('PDO','pdo_mysql','session','ctype','dom','fileinfo','filter','gd','iconv','libxml','mbstring','simplexml','xml','xmlreader','xmlwriter','zip','zlib')
+    foreach ($req in $required) {
+        if ($modules -match ("(?im)^" + [regex]::Escape($req) + "$")) {
             Write-Host "  Extensión ${req}: presente" -ForegroundColor Green
         } else {
             $errors += "Extensión PHP faltante: $req"
@@ -38,13 +44,8 @@ if ($php) {
         }
     }
 } else {
-    $xamppPhp = 'C:\xampp\php\php.exe'
-    if (Test-Path $xamppPhp) {
-        Write-Host "PHP no esta en el PATH, pero se encontro en XAMPP: $xamppPhp" -ForegroundColor Yellow
-    } else {
-        $errors += "PHP no encontrado ni en PATH ni en C:\xampp\php\php.exe"
-        Write-Host "PHP: NO ENCONTRADO" -ForegroundColor Red
-    }
+    $errors += "PHP no encontrado ni en PATH ni en C:\xampp\php\php.exe"
+    Write-Host "PHP: NO ENCONTRADO" -ForegroundColor Red
 }
 
 # --- Node.js y npm ---

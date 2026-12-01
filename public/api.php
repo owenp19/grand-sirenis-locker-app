@@ -62,6 +62,45 @@ function rows_movements_all(PDO $db): array {
        FROM movements ORDER BY id DESC LIMIT 50000");
     return $q->fetchAll();
 }
+function movement_stats(PDO $db): array {
+    $total = (int) $db->query('SELECT COUNT(*) FROM movements')->fetchColumn();
+    $q = $db->query("SELECT DATE(created_at) AS d, COUNT(*) AS c FROM movements WHERE created_at >= (CURDATE() - INTERVAL 59 DAY) GROUP BY DATE(created_at)");
+    $byDate = [];
+    foreach ($q->fetchAll() as $r) { $byDate[(string) $r['d']] = (int) $r['c']; }
+    $base = (new DateTimeImmutable('now', new DateTimeZone('America/Bogota')))->setTime(12, 0, 0);
+    $ranges = [];
+    foreach ([7, 14, 30] as $days) {
+        $series = [];
+        $current = 0;
+        for ($i = $days - 1; $i >= 0; $i--) {
+            $d = $base->sub(new DateInterval('P' . $i . 'D'))->format('Y-m-d');
+            $c = $byDate[$d] ?? 0;
+            $series[] = ['date' => $d, 'count' => $c];
+            $current += $c;
+        }
+        $previous = 0;
+        for ($i = $days * 2 - 1; $i >= $days; $i--) {
+            $d = $base->sub(new DateInterval('P' . $i . 'D'))->format('Y-m-d');
+            $previous += $byDate[$d] ?? 0;
+        }
+        $ranges[(string) $days] = ['series' => $series, 'total' => $current, 'previousTotal' => $previous];
+    }
+    return ['total' => $total, 'ranges' => $ranges];
+}
+function sanitize_snapshot(mixed $v): mixed {
+    if (!is_array($v)) return $v;
+    $allowed = ['id','block_no','locker_no','status','person_name','department','condition_label','assigned_date','previous_owner','reason','change_from','change_to','original_status','source','target'];
+    $isList = array_is_list($v);
+    $out = [];
+    foreach ($v as $k => $val) {
+        if (!$isList) {
+            $key = is_string($k) ? strtolower($k) : $k;
+            if (!in_array($key, $allowed, true)) continue;
+        }
+        $out[$k] = is_array($val) ? sanitize_snapshot($val) : $val;
+    }
+    return $out;
+}
 function get_lock(PDO $db, string $id): ?array {
     $q = $db->prepare('SELECT * FROM lockers WHERE id=? FOR UPDATE');
     $q->execute([$id]);
@@ -76,6 +115,8 @@ function status_allowed(string $s, array $allowed): string {
     return $s;
 }
 function save_movement(PDO $db, array $user, string $type, string $locker, string $person, string $description, mixed $before, mixed $after): void {
+    $before = sanitize_snapshot($before);
+    $after = sanitize_snapshot($after);
     $q = $db->prepare('INSERT INTO movements (action_name,locker_id,person_name,actor_id,actor_name,detail,snapshot_before,snapshot_after) VALUES (?,?,?,?,?,?,?,?)');
     $q->execute([
         $type, $locker, $person, $user['id'], $user['name'], $description,
@@ -419,10 +460,12 @@ try {
         // Página opcional de la bitácora, sin descargar lockers ni el bootstrap completo.
         $page = min(max(1, (int)($_GET['page'] ?? 1)), 1000);
         $limit = min(max(1, (int)($_GET['limit'] ?? 20)), 100);
-        respond(['ok'=>true,'totalLockers'=>$total,'available'=>$available,'assigned'=>$assigned,
+        $payload = ['ok'=>true,'totalLockers'=>$total,'available'=>$available,'assigned'=>$assigned,
             'warning'=>$warning,'statusCounts'=>$counts,'lastMovement'=>$lastMovement,
             'movements'=>rows_movements($db, $limit, ($page - 1) * $limit),
-            'historyPage'=>$page,'serverTime'=>date(DATE_ATOM)]);
+            'historyPage'=>$page,'serverTime'=>date(DATE_ATOM)];
+        if ((string)($_GET['stats'] ?? '') === '1') $payload['movementStats'] = movement_stats($db);
+        respond($payload);
     }
     // Historial individual por locker (paginado, sin PII/snapshots).
     if ($method === 'GET' && $resource === 'locker-movements') {
@@ -515,17 +558,19 @@ try {
             gs_export_excel('history', rows_movements($db, null));
         }
         if ($type==='backup') {
-            // El respaldo completo incluye datos personales de todos los lockers: solo administradores.
-            if (!$isAdmin) fail('Solo un administrador puede descargar el respaldo completo.', 403);
+            // Exportación operativa (no respaldo completo de BD). Excluye PII sensible por diseño.
+            if (!$isAdmin) fail('Solo un administrador puede descargar la exportación operativa.', 403);
             header('Content-Type: application/json; charset=utf-8');
-            header('Content-Disposition: attachment; filename="lockers_respaldo_'.$now.'.json"');
+            header('Content-Disposition: attachment; filename="lockers_export_operativa_'.$now.'.json"');
             $movements = rows_movements($db, null);
             $totalMovements = (int) $db->query('SELECT COUNT(*) FROM movements')->fetchColumn();
             echo json_encode([
                 'exportedAt' => date(DATE_ATOM),
+                'exportType' => 'operativa',
+                'includesSensitivePii' => false,
+                'backupNotice' => 'No sustituye un respaldo completo de MariaDB. Los respaldos completos se realizan con scripts SQL cifrados.',
                 'lockers' => rows_lockers($db),
                 'movements' => $movements,
-                // Metadatos de transparencia: si la bitácora supera el tope, se indica.
                 'movementsTotal' => $totalMovements,
                 'movementsLimit' => 50000,
                 'movementsTruncated' => $totalMovements > count($movements),

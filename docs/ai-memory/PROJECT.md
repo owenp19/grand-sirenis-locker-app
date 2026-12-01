@@ -1,7 +1,7 @@
 # PROJECT — Memoria general del proyecto
 
 ## Objetivo
-App local, ligera y segura para gestionar lockers de colaboradores de un hotel: dashboard, inventario (156 lockers), asignación, liberación, traslado, colaboradores, movimientos, incidencias y exportación CSV/JSON. Autenticación por roles (administrador / operador) y PWA instalable.
+App local, ligera y segura para gestionar lockers de colaboradores de un hotel: dashboard, inventario (156 lockers), asignación, liberación, traslado, colaboradores, movimientos, incidencias y exportaciones XLSX/JSON operativa. Auth por roles (administrador/operador) + permiso `offboarding.manage`; PWA instalable. Uso actual: local/intranet; despliegue Hostinger/SSL/transferencia internacional pendientes de verificación.
 
 ## Stack tecnológico
 - PHP 8.2.12 (CLI, pdo, pdo_mysql, session)
@@ -19,7 +19,7 @@ App local, ligera y segura para gestionar lockers de colaboradores de un hotel: 
   - `assets/icons/lucide-sprite.svg` (generado por `scripts/build-icons.js`, `npm run icons:build`)
   - `assets/image/`: logos, favicon
 - `private/` (no servido): config.php (conexión MySQL), bootstrap.php (PDO singleton, sesiones, CSRF, helpers de seguridad, cabeceras)
-- `db/`: schema.sql, seed.sql, migrations/001_roles_usuarios.sql
+- `db/`: schema.sql, seed.sql opcional pruebas, migrations/001-009 (orden en `docs/deploy.md`)
 - Tablas: `users`, `lockers`, `movements` (InnoDB, utf8mb4)
 
 ## Rutas importantes
@@ -113,13 +113,11 @@ Resultado: VALIDACIONES DISPONIBLES EXITOSAS
 
 Todas las 9 fases finalizadas exitosamente. Arquitectura completa integrada en `origin/master`.
 
-## Cumplimiento y privacidad (Fase 1, 2026-11-25)
-- Documentos: docs/compliance/{DATA_INVENTORY,DATA_FLOW,PRIVACY_RISK_ASSESSMENT,SECURITY_GAPS,COMPLIANCE_ROADMAP}.md.
-- Datos: users (credenciales/rol), lockers (titular, departamento, supervisor, motivos), movements (historial + snapshots).
-- Riesgos críticos/altos: exposición real en Hostinger, transferencia a EE.UU., contratos responsable/encargado/subencargado, ARCO y retención.
-- Brechas altas: exportaciones sin rol, módulo offboarding con fallos, sin auditoría de exportaciones.
-- Infraestructura no verificada: plan/región/PHP/MySQL en producción, HTTPS real, respaldos y subprocesadores.
-- No se modificó código; no se declaró cumplimiento legal.
+## Cumplimiento y privacidad (estado vigente, contrastado con código)
+- Docs: `docs/compliance/{DATA_INVENTORY,DATA_FLOW,PRIVACY_RISK_ASSESSMENT,SECURITY_GAPS,...}`. No declarar cumplimiento legal.
+- Exportaciones: inventario/historial XLSX y JSON operativo son admin-only; exportación no genera movimiento en `movements` (brecha de auditoría pendiente). JSON operativo excluye PII sensible/snapshots, con metadatos de truncamiento; no reemplaza respaldo SQL cifrado.
+- Offboarding: acceso admin o `can_manage_offboarding()` (MySQL, fail-closed); `search/getLockers` GET, `process` POST+CSRF; búsqueda en `lockers`, validación en transacción.
+- Pendientes: verificación Hostinger/SSL/región/subprocesadores/contratos ARCO-retención; auditoría de exportaciones; limitación de tasa API.
 
 ## Cifrado de respaldos (Fase 7, 2026-11-27)
 

@@ -2,8 +2,8 @@
 
 ## 2026-11-21 — Cambio de base de datos y usuario de aplicación
 - **Base de datos:** renombrada de `hotel_lockers` a `sirenis_locker_db` (utf8mb4, InnoDB). Datos copiados: 156 lockers, 0 usuarios, 0 movimientos.
-- **Usuario de aplicación:** creado `owenpusey`@`%` con contraseña `Sirenis2026!App` y privilegios mínimos (`SELECT, INSERT, UPDATE, DELETE` sobre `sirenis_locker_db.*`). Se retira el uso de `lockerflow_app` y `root` en la app.
-- **Configuración:** `.env` y `.env.example` actualizados (`DB_NAME=sirenis_locker_db`, `DB_USER=owenpusey`, `DB_PASSWORD=Sirenis2026!App`). `private/config.php` lee el nombre por defecto `sirenis_locker_db` y el usuario por defecto `owenpusey`.
+- **Usuario de aplicación:** creado `owenpusey`@`%` con privilegios mínimos (`SELECT, INSERT, UPDATE, DELETE` sobre `sirenis_locker_db.*`). Las credenciales se almacenan exclusivamente en `.env` (no versionado). Se retira el uso de `lockerflow_app` y `root` en la app.
+- **Configuración:** `.env` y `.env.example` actualizados (`DB_NAME=sirenis_locker_db`, `DB_USER=owenpusey`, `DB_PASSWORD` definido solo en `.env`). `private/config.php` lee el nombre por defecto `sirenis_locker_db` y el usuario por defecto `owenpusey`.
 - **Esquema y migraciones:** `db/schema.sql` y todas las migraciones (`001` a `006`) apuntan a `sirenis_locker_db`. El rol por defecto de `users.role` es ahora `operador` (principio de menor privilegio).
 - **Scripts de PowerShell:** `start-dev.ps1`, `setup-test-db.ps1`, `backup-database.ps1`, `reset-admin-user.php` y `inspect-users.php` actualizados para usar `sirenis_locker_db` y `owenpusey`.
 - **Pruebas:** las 24 pruebas E2E pasan contra `hotel_lockers_test` (recreada desde `sirenis_locker_db`) con el usuario `owenpusey`. Se corrigió una corrupción de codificación en los valores ENUM `status` (`Dañado`, `Revisión`) provocada por `mysqldump` en Windows; se restauraron los valores correctos con PHP/PDO (UTF-8).

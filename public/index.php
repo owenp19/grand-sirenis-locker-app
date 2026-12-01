@@ -35,7 +35,7 @@ $canOffboarding = can_manage_offboarding();
     <div class="boot-inner">
         <img class="boot-logo" src="assets/image/grand-sirenis-locker-app-logo-black-720.png" alt="" width="720" height="240" decoding="async">
         <span class="boot-bar"></span>
-        <span class="boot-label">Preparando la aplicación</span>
+        <span class="boot-label">Cargando Grand Sirenis...</span>
     </div>
 </div>
 <div class="layout" id="app">

@@ -66,14 +66,24 @@ $process = Start-Process -FilePath $phpPath `
 $exitCode = 1
 try {
     $ready = $false
+    $lastDiag = 'sin respuesta de health'
     for ($i = 0; $i -lt 40; $i++) {
         try {
-            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/login.php" -UseBasicParsing -TimeoutSec 2
-            if ($response.StatusCode -eq 200) { $ready = $true; break }
-        } catch { }
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api.php?resource=health" -UseBasicParsing -TimeoutSec 2
+            $json = $null
+            try { $json = $response.Content | ConvertFrom-Json } catch { $lastDiag = "health no JSON (HTTP $($response.StatusCode))" }
+            if ($json) {
+                $dbOk = ($json.database -eq $true) -or ($json.database -eq 1) -or ($json.database -eq '1')
+                $ok = ($json.ok -eq $true) -or ($json.ok -eq 1) -or ($json.ok -eq '1')
+                if ($response.StatusCode -eq 200 -and $dbOk -and $ok) { $ready = $true; break }
+                $lastDiag = "HTTP $($response.StatusCode) ok=$($json.ok) db=$($json.database)"
+            }
+        } catch { $lastDiag = $_.Exception.Message }
         Start-Sleep -Milliseconds 250
     }
-    if (-not $ready) { throw 'El servidor PHP de pruebas no respondio.' }
+    if (-not $ready) {
+        throw "Backend E2E no listo. Diagnóstico: $lastDiag. Verifica PHP, MySQL activo, .env/credenciales y DB de prueba '$TestDb' (solo *_test/*_e2e)."
+    }
 
     Push-Location $root
     try {

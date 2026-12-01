@@ -59,6 +59,23 @@ function Write-Log {
         Add-Content -Path $LogFile -Value $line
     } catch {}
 }
+function Protect-TempDir([string]$Path) {
+    $acl = Get-Acl -Path $Path
+    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($currentUser, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetAccessRule($rule)
+    Set-Acl -Path $Path -AclObject $acl
+}
+function Invoke-AesCbc([byte[]]$Key,[byte[]]$Iv,[byte[]]$Data,[bool]$Encrypt) {
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.KeySize = 256; $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC; $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $Key; $aes.IV = $Iv
+        $transform = if ($Encrypt) { $aes.CreateEncryptor() } else { $aes.CreateDecryptor() }
+        try { return $transform.TransformFinalBlock($Data, 0, $Data.Length) } finally { $transform.Dispose() }
+    } finally { $aes.Dispose() }
+}
 
 # ── Cargar configuración desde .env ───────────────────────────────────────────
 $dotenv = Read-DotEnv (Join-Path $root '.env')
@@ -98,32 +115,15 @@ if ($mysqldump) { $dumpPath = $mysqldump.Source }
 elseif (Test-Path 'C:\xampp\mysql\bin\mysqldump.exe') { $dumpPath = 'C:\xampp\mysql\bin\mysqldump.exe' }
 else { throw 'No se encontro mysqldump. Revisa C:\xampp\mysql\bin\mysqldump.exe' }
 
-$openssl = Get-Command openssl -ErrorAction SilentlyContinue
-if ($openssl) { $opensslPath = $openssl.Source }
-elseif (Test-Path 'C:\xampp\apache\bin\openssl.exe') { $opensslPath = 'C:\xampp\apache\bin\openssl.exe' }
-else { throw 'No se encontro OpenSSL. Revisa C:\xampp\apache\bin\openssl.exe' }
-
-# ── Directorio temporal privado con ACL restrictivas ──────────────────────────
+# ── Directorio temporal privado con ACL restrictivas (obligatorio) ────────────
 $tempBase = [System.IO.Path]::GetTempPath()
 $tempDir = Join-Path $tempBase ("gslb_backup_" + [Guid]::NewGuid().ToString('N'))
-try {
-    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-    # ACL restrictiva: solo el usuario actual tiene acceso
-    $acl = Get-Acl -Path $tempDir
-    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $accessRule = New-Object System.Security.AccessControl.FileSystemAccessRule($currentUser, 'FullControl', 'Allow')
-    $acl.SetAccessRuleProtection($true, $false) # Desactivar herencia, copiar reglas existentes
-    $acl.SetAccessRule($accessRule)
-    Set-Acl -Path $tempDir -AclObject $acl
-} catch {
-    # Si no se pueden establecer ACLs (no Windows), continuar con directorio temporal normal
-    Write-Warning "No se pudieron establecer ACL restrictivas en ${tempDir}: $($_.Exception.Message)"
-}
+New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+try { Protect-TempDir $tempDir } catch { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue; throw "No se pudieron establecer ACL restrictivas en directorio temporal: $($_.Exception.Message)" }
 
 # Archivos temporales (se eliminan en finally)
 $timestamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
 $rawBackupFile = Join-Path $tempDir "${DbName}_${timestamp}.sql"
-$cipherTextFile = Join-Path $tempDir "${DbName}_${timestamp}.ct"
 $encryptedBackupFile = Join-Path $OutputDir "${DbName}_${timestamp}.sql.enc"
 
 if (-not (Test-Path $OutputDir)) {
@@ -167,19 +167,17 @@ try {
     $iv = New-Object byte[] 16
     $rng.GetBytes($iv)
 
-    # 4. Cifrar con OpenSSL AES-256-CBC usando clave cruda (no contraseña en cmdline)
-    $encKeyHex = [BitConverter]::ToString($encKey).Replace('-','').ToLower()
-    $ivHex = [BitConverter]::ToString($iv).Replace('-','').ToLower()
-    & $opensslPath enc -aes-256-cbc -K $encKeyHex -iv $ivHex -in $rawBackupFile -out $cipherTextFile 2>&1
-    $encryptExitCode = $LASTEXITCODE
-    if ($encryptExitCode -ne 0 -or -not (Test-Path $cipherTextFile)) {
-        throw 'Fallo al cifrar el respaldo con OpenSSL.'
-    }
+    # 4. Cifrar con AES-256-CBC en memoria (.NET). No exponer clave/IV en args.
+    $plain = [System.IO.File]::ReadAllBytes($rawBackupFile)
+    $ctBytes = Invoke-AesCbc -Key $encKey -Iv $iv -Data $plain -Encrypt $true
 
-    # 5. HMAC-SHA256 sobre (IV || ciphertext) — integridad autenticada
+    # 5. HMAC-SHA256 sobre (IV || ciphertext) - integridad autenticada
     $mac = [System.Security.Cryptography.HMACSHA256]::new($macKey)
-    $ivAndCt = $iv + [System.IO.File]::ReadAllBytes($cipherTextFile)
-    $hmac = $mac.ComputeHash($ivAndCt)
+    try {
+        $mac.TransformBlock($iv,0,$iv.Length,$null,0) | Out-Null
+        $mac.TransformFinalBlock($ctBytes,0,$ctBytes.Length) | Out-Null
+        $hmac = $mac.Hash
+    } finally { $mac.Dispose() }
 
     # 6. Escribir archivo cifrado: [magic][version][saltLen][salt][IV][ciphertext][HMAC]
     $saltLenBytes = [BitConverter]::GetBytes([int16]$salt.Length)
@@ -190,20 +188,17 @@ try {
         $outputStream.Write($saltLenBytes, 0, $saltLenBytes.Length)
         $outputStream.Write($salt, 0, $salt.Length)
         $outputStream.Write($iv, 0, $iv.Length)
-        $ctBytes = [System.IO.File]::ReadAllBytes($cipherTextFile)
         $outputStream.Write($ctBytes, 0, $ctBytes.Length)
         $outputStream.Write($hmac, 0, $hmac.Length)
     } finally {
         $outputStream.Close()
     }
 
-    # 7. Verificación de integridad en memoria antes de escribir al disco.
-    #    El HMAC ya se calculó sobre (IV || ciphertext); comparar con el valor
-    #    que se va a persistir confirma que la construcción es consistente.
-    $storedHmacCheck = $hmac
-    $computedHmacCheck = $mac.ComputeHash($ivAndCt)
+    # 7. Verificación de integridad en memoria (recalcular HMAC sobre IV||CT).
+    $mac2 = [System.Security.Cryptography.HMACSHA256]::new($macKey)
+    try { $mac2.TransformBlock($iv,0,$iv.Length,$null,0) | Out-Null; $mac2.TransformFinalBlock($ctBytes,0,$ctBytes.Length) | Out-Null; $computedHmacCheck = $mac2.Hash } finally { $mac2.Dispose() }
     $hmacOk = $true
-    for ($i = 0; $i -lt 32; $i++) { if ($storedHmacCheck[$i] -ne $computedHmacCheck[$i]) { $hmacOk = $false } }
+    for ($i = 0; $i -lt 32; $i++) { if ($hmac[$i] -ne $computedHmacCheck[$i]) { $hmacOk = $false } }
     if (-not $hmacOk) {
         throw 'Fallo en la verificacion de integridad del respaldo cifrado (HMAC no coincide).'
     }
@@ -240,10 +235,10 @@ catch {
 }
 finally {
     # 9. Limpieza de archivos temporales SIEMPRE, incluso si hay error
-    foreach ($f in @($rawBackupFile, $cipherTextFile)) {
+    foreach ($f in @($rawBackupFile)) {
         if (Test-Path $f) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
     }
     if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
-    # No dejar contraseña en memoria de entorno
+    # No dejar secretos en memoria de proceso
     if ($Password) { $Password = '' }
 }

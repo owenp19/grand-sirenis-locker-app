@@ -20,14 +20,20 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$BackupFile,      # Ruta al archivo .sql.enc
-    [string]$DbName = '',
-    [Alias('Host')]
-    [string]$DbHost = '',
-    [int]$Port = 0,
-    [string]$User = '',
-    [string]$Password = '',   # Contraseña de cifrado (no de MySQL)
+    [string]$BackupFile,
+    [Parameter(Mandatory = $true)]
+    [string]$DbName,
+    [Parameter(Mandatory = $true)]
+    [string]$DbHost,
+    [Parameter(Mandatory = $true)]
+    [int]$Port,
+    [Parameter(Mandatory = $true)]
+    [string]$User,
+    [string]$SourceDbName = '',
+    [string]$Password = '',
     [switch]$PromptPassword,
+    [switch]$AllowRealRestore,
+    [string]$ConfirmTargetDbName = '',
     [string]$LogFile = ''
 )
 
@@ -56,19 +62,49 @@ function Write-Log {
         Add-Content -Path $LogFile -Value $line
     } catch {}
 }
+function Assert-SafeDbName([string]$name,[string]$role){
+    if([string]::IsNullOrWhiteSpace($name) -or $name -notmatch '^[A-Za-z0-9_]+$'){ throw "$role inválido." }
+}
+function Is-TestDb([string]$name){ return $name -match '_(test|e2e|migration|staging)$' }
+function Protect-TempDir([string]$Path) {
+    $acl = Get-Acl -Path $Path
+    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($currentUser, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetAccessRule($rule)
+    Set-Acl -Path $Path -AclObject $acl
+}
+function Invoke-AesCbc([byte[]]$Key,[byte[]]$Iv,[byte[]]$Data,[bool]$Encrypt) {
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.KeySize = 256; $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC; $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $Key; $aes.IV = $Iv
+        $transform = if ($Encrypt) { $aes.CreateEncryptor() } else { $aes.CreateDecryptor() }
+        try { return $transform.TransformFinalBlock($Data, 0, $Data.Length) } finally { $transform.Dispose() }
+    } finally { $aes.Dispose() }
+}
 
-# ── Cargar configuración desde .env ───────────────────────────────────────────
 $dotenv = Read-DotEnv (Join-Path $root '.env')
-if (-not $DbName) { $DbName = if ($dotenv.ContainsKey('DB_NAME') -and $dotenv['DB_NAME']) { $dotenv['DB_NAME'] } else { 'sirenis_locker_db' } }
-if (-not $DbHost) { $DbHost = if ($dotenv.ContainsKey('DB_HOST') -and $dotenv['DB_HOST']) { $dotenv['DB_HOST'] } else { '127.0.0.1' } }
-if (-not $Port) { $Port = if ($dotenv.ContainsKey('DB_PORT') -and $dotenv['DB_PORT']) { [int]$dotenv['DB_PORT'] } else { 3306 } }
-if (-not $User) { $User = if ($dotenv.ContainsKey('DB_USER') -and $dotenv['DB_USER']) { $dotenv['DB_USER'] } else { 'owenpusey' } }
 if (-not $LogFile) { $LogFile = Join-Path $root 'logs\restore.log' }
 $encIter = if ($dotenv.ContainsKey('BACKUP_ENC_ITER') -and $dotenv['BACKUP_ENC_ITER']) { [int]$dotenv['BACKUP_ENC_ITER'] } else { 100000 }
 
-# ── Clave de cifrado (nunca en línea de comandos) ─────────────────────────────
+Assert-SafeDbName $DbName 'DbName'
+Assert-SafeDbName $User 'User'
+if($Port -lt 1 -or $Port -gt 65535){ throw 'Port inválido.' }
+if($SourceDbName -ne ''){ Assert-SafeDbName $SourceDbName 'SourceDbName' }
+if($SourceDbName -ne '' -and $SourceDbName -eq $DbName){ throw 'Destino coincide con el origen. No se permite restaurar sobre la base de origen.' }
+
+$allowEnv = ($env:GSL_ALLOW_REAL_RESTORE -eq '1')
+if(-not (Is-TestDb $DbName)){
+    if(-not ($AllowRealRestore -or $allowEnv)){ throw "Restauración en destino no test requiere -AllowRealRestore (destino '$DbName')." }
+    if($ConfirmTargetDbName -ne $DbName){ throw "Debe confirmar el nombre exacto del destino con -ConfirmTargetDbName '$DbName'." }
+} else {
+    if($ConfirmTargetDbName -ne '' -and $ConfirmTargetDbName -ne $DbName){ throw "ConfirmTargetDbName no coincide con DbName." }
+}
+
+# Clave de cifrado (nunca en línea de comandos): solo env o prompt seguro
 if (-not $Password) {
-    $Password = if ($dotenv.ContainsKey('BACKUP_ENC_PWD') -and $dotenv['BACKUP_ENC_PWD']) { $dotenv['BACKUP_ENC_PWD'] } else { '' }
+    $Password = if ($env:BACKUP_ENC_PWD) { $env:BACKUP_ENC_PWD } elseif ($dotenv.ContainsKey('BACKUP_ENC_PWD') -and $dotenv['BACKUP_ENC_PWD']) { $dotenv['BACKUP_ENC_PWD'] } else { '' }
 }
 if (-not $Password -and $PromptPassword) {
     $secure = Read-Host "Contraseña de cifrado del respaldo" -AsSecureString
@@ -77,7 +113,7 @@ if (-not $Password -and $PromptPassword) {
     finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 if (-not $Password -or $Password.Length -lt 8) {
-    throw 'Falta contraseña de cifrado del respaldo (BACKUP_ENC_PWD o -Password).'
+    throw 'Falta contraseña de cifrado del respaldo (env BACKUP_ENC_PWD o -PromptPassword).'
 }
 
 # ── Localizar herramientas ────────────────────────────────────────────────────
@@ -86,27 +122,13 @@ if ($mysql) { $mysqlPath = $mysql.Source }
 elseif (Test-Path 'C:\xampp\mysql\bin\mysql.exe') { $mysqlPath = 'C:\xampp\mysql\bin\mysql.exe' }
 else { throw 'No se encontro mysql. Revisa C:\xampp\mysql\bin\mysql.exe' }
 
-$openssl = Get-Command openssl -ErrorAction SilentlyContinue
-if ($openssl) { $opensslPath = $openssl.Source }
-elseif (Test-Path 'C:\xampp\apache\bin\openssl.exe') { $opensslPath = 'C:\xampp\apache\bin\openssl.exe' }
-else { throw 'No se encontro OpenSSL. Revisa C:\xampp\apache\bin\openssl.exe' }
-
 if (-not (Test-Path $BackupFile)) { throw "No se encontro el archivo de respaldo: $BackupFile" }
 
-# ── Directorio temporal privado ───────────────────────────────────────────────
+# ── Directorio temporal privado (obligatorio antes de escribir SQL plano) ──────
 $tempBase = [System.IO.Path]::GetTempPath()
 $tempDir = Join-Path $tempBase ("gslb_restore_" + [Guid]::NewGuid().ToString('N'))
-try {
-    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-    $acl = Get-Acl -Path $tempDir
-    $currentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $accessRule = New-Object System.Security.AccessControl.FileSystemAccessRule($currentUser, 'FullControl', 'Allow')
-    $acl.SetAccessRuleProtection($true, $false)
-    $acl.SetAccessRule($accessRule)
-    Set-Acl -Path $tempDir -AclObject $acl
-} catch {
-    Write-Warning "No se pudieron establecer ACL restrictivas en ${tempDir}: $($_.Exception.Message)"
-}
+New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+try { Protect-TempDir $tempDir } catch { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue; throw "No se pudieron establecer ACL restrictivas en directorio temporal: $($_.Exception.Message)" }
 
 $timestamp = Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'
 $decryptedSqlFile = Join-Path $tempDir "restore_${timestamp}.sql"
@@ -147,8 +169,11 @@ try {
 
     # 3. Verificar HMAC-SHA256 ANTES de descifrar (integridad)
     $mac = [System.Security.Cryptography.HMACSHA256]::new($macKey)
-    $ivAndCt = $iv + $cipherText
-    $computedHmac = $mac.ComputeHash($ivAndCt)
+    try {
+        $mac.TransformBlock($iv,0,$iv.Length,$null,0) | Out-Null
+        $mac.TransformFinalBlock($cipherText,0,$cipherText.Length) | Out-Null
+        $computedHmac = $mac.Hash
+    } finally { $mac.Dispose() }
     $hmacOk = $true
     for ($i = 0; $i -lt 32; $i++) { if ($storedHmac[$i] -ne $computedHmac[$i]) { $hmacOk = $false } }
     if (-not $hmacOk) {
@@ -156,16 +181,9 @@ try {
         throw 'Error de integridad: HMAC no coincide. Contraseña incorrecta o archivo alterado.'
     }
 
-    # 4. Descifrar AES-256-CBC con clave cruda (no contraseña en cmdline)
-    $encKeyHex = [BitConverter]::ToString($encKey).Replace('-','').ToLower()
-    $ivHex = [BitConverter]::ToString($iv).Replace('-','').ToLower()
-    $opensslTmpIn = Join-Path $tempDir "openssl_in_${timestamp}.bin"
-    [System.IO.File]::WriteAllBytes($opensslTmpIn, $cipherText)
-    & $opensslPath enc -d -aes-256-cbc -K $encKeyHex -iv $ivHex -in $opensslTmpIn -out $decryptedSqlFile 2>&1
-    $decryptExitCode = $LASTEXITCODE
-    if ($decryptExitCode -ne 0 -or -not (Test-Path $decryptedSqlFile)) {
-        throw 'Fallo al descifrar el respaldo.'
-    }
+    # 4. Descifrar AES-256-CBC en memoria (.NET). No exponer clave/IV en args.
+    $plain = Invoke-AesCbc -Key $encKey -Iv $iv -Data $cipherText -Encrypt $false
+    [System.IO.File]::WriteAllBytes($decryptedSqlFile, $plain)
 
     # 5. Restaurar mediante el cliente mysql (stdin desde archivo temporal)
     $mysqlPwd = $env:MYSQL_PWD
@@ -200,7 +218,7 @@ catch {
 }
 finally {
     # 6. Limpieza de archivos temporales SIEMPRE
-    foreach ($f in @($decryptedSqlFile, $opensslTmpIn, $errFile)) {
+    foreach ($f in @($decryptedSqlFile, $errFile)) {
         if ($f -and (Test-Path $f)) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
     }
     if (Test-Path $tempDir) { Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue }

@@ -39,6 +39,7 @@ Centro operativo del sistema. Resume ocupación, actividad y operaciones del inv
 - Gráfico de actividad muestra estado vacío correcto cuando no hay movimientos (no inventa datos).
 - Sidebar dorado verificado en desktop/tablet/móvil; rutas `#lockers` y `#people` abren Gestión de lockers con pestaña correspondiente; sidebar activo sincronizado con pestaña; 0 pageErrors; 0 requests fallidos.
 - Usuario duplicado eliminado del sidebar; información de usuario conservada solo en header.
+- Dashboard: KPI “Movimientos” usa `COUNT(*)` real MySQL (`movementStats.total`); actividad 7/14/30 y periodo anterior se agregan en SQL por `DATE(created_at)` con TZ America/Bogota (`movement_stats()` + `dashboard?stats=1`); no se cargan miles de movimientos al navegador. “Requieren atención” usa solo `ATTENTION_STATUSES`.
 
 ## 6. Decisiones visuales
 - Sidebar dorado premium con degradado institucional, textos blancos, iconos blancos/rgba(255,255,255,0.9), activo con fondo dorado 40% y borde blanco 35%.

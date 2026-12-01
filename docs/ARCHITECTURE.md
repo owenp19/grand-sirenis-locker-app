@@ -4,21 +4,21 @@
 Aplicación web ligera de tres capas sin frameworks: presentación, lógica de negocio y datos. Todo corre sobre PHP integrado (`php -S`) y MariaDB local.
 
 ## Capa de presentación (`public/`)
-- Puntos de entrada: `index.php` (dashboard, requiere sesión), `login.php`, `register.php`, `logout.php`, `setup.php` (redirección a `register.php`), `api.php` (endpoint único de CRUD, auditoría y exportaciones).
+- Puntos de entrada: `index.php` (dashboard, requiere sesión), `login.php`, `register.php`, `logout.php`, `setup.php` (redirección a `register.php`), `api.php` (endpoint único de CRUD, auditoría y exportaciones XLSX/JSON operativa).
 - Estilos en cascada: `assets/css/theme.css` (tokens, `@font-face` de Roboto y base) → `assets/css/app.css` / `assets/css/auth.css` (layout por página) → `assets/css/components.css` (normalización de componentes, se carga al final).
 - Recursos estáticos: `assets/fonts/` (Roboto variable WOFF2), `assets/icons/lucide-sprite.svg`, `assets/js/app.js`, `assets/js/auth.js`, `icons/`, `manifest.webmanifest`, `sw.js`, `offline.html`.
 - Las vistas PHP contienen HTML con inserción mínima de datos ya preparados (helpers `h()` para escape).
 
 ## Capa de lógica de negocio
 - `private/bootstrap.php`: inicialización (zona horaria, sesión segura, cabeceras), conexión PDO singleton (`db()`), helpers de autenticación (`current_user`, `require_login`), CSRF (`csrf_token`, `csrf_valid`), validación de campos (`field`, `valid_date`), respuestas JSON (`respond`, `fail`), escape HTML (`h`) y limitación de intentos de login (`login_throttle_*`, archivo local con `flock`).
-- `public/api.php`: función `do_action()` que ejecuta las acciones `assign`, `release`, `transfer`, `status`, `edit`, `reconcile` dentro de transacciones con bloqueo `FOR UPDATE`; funciones de lectura `rows_lockers()`, `rows_movements()`, `get_lock()`; exportaciones CSV/JSON (`csv_output`).
+- `public/api.php`: ejecuta acciones `assign`, `release`, `transfer`, `status`, `edit`, `reconcile`, offboarding y perfil dentro de transacciones/bloqueos donde aplica; lecturas `rows_lockers()`, `rows_movements()`; exportaciones admin-only: inventario/historial XLSX (`private/export_excel.php`, historial máx. 10000) y exportación operativa JSON (sin PII sensible/snapshots, truncamiento documentado; no sustituye respaldo completo MariaDB).
 - `public/login.php`, `public/register.php`, `public/logout.php`: autenticación con CSRF, `password_verify`/`password_hash`, rate limit por usuario+IP, rotación de ID/token y destrucción de sesión al salir.
 
 ## Capa de datos (`db/`)
 - Base de datos: `sirenis_locker_db` (utf8mb4, InnoDB).
 - Tablas: `users`, `lockers`, `movements`.
 - Esquema detallado: ver `docs/DATABASE_SCHEMA.md`.
-- Instalación nueva: `db/schema.sql` + `db/seed.sql` (una sola vez). Actualización: migraciones de `db/migrations/` en orden; `002_schema_hardening.sql` es idempotente.
+- Instalación nueva: `db/schema.sql` + `db/seed.sql` opcional de pruebas. Actualización: migraciones `001`-`009` en orden según `docs/deploy.md`; varias son idempotentes (`002`, `007`, `008`, `009` con verificación previa).
 
 ## Flujo de petición
 1. Navegador solicita una URL bajo `public/`.

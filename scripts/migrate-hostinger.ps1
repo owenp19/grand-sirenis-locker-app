@@ -64,14 +64,17 @@ function Ensure-Target([string]$db){
 function New-Backup([string]$db,[string]$u=$RootUser,[string]$p=$RootPassword){
     Assert-SafeDbName $db 'SourceDb'
     if(-not $BackupPassword -or $BackupPassword.Length -lt 8){ throw 'Falta BACKUP_ENC_PWD/BackupPassword (mín 8).' }
-    $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\backup-database.ps1'),'-DbName',$db,'-User',$u,'-Password',$BackupPassword)
+    $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\backup-database.ps1'),'-DbName',$db,'-User',$u)
     $prev=$env:MYSQL_PWD; $prevSet = Test-Path Env:MYSQL_PWD
     $prevEmpty=$env:MYSQL_PWD_EXPLICIT_EMPTY; $prevEmptySet=Test-Path Env:MYSQL_PWD_EXPLICIT_EMPTY
+    $prevBkp=$env:BACKUP_ENC_PWD; $prevBkpSet=Test-Path Env:BACKUP_ENC_PWD
     try {
         if([string]::IsNullOrEmpty($p)){ Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue; $env:MYSQL_PWD_EXPLICIT_EMPTY='1' }
         else { $env:MYSQL_PWD = "$p"; Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue }
+        $env:BACKUP_ENC_PWD = $BackupPassword
         $out = & powershell @args 2>&1
     } finally {
+        if($prevBkpSet){$env:BACKUP_ENC_PWD=$prevBkp}else{Remove-Item Env:BACKUP_ENC_PWD -ErrorAction SilentlyContinue}
         if($prevSet){$env:MYSQL_PWD=$prev}else{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
         if($prevEmptySet){$env:MYSQL_PWD_EXPLICIT_EMPTY=$prevEmpty}else{Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue}
     }
@@ -81,6 +84,7 @@ function New-Backup([string]$db,[string]$u=$RootUser,[string]$p=$RootPassword){
     if($m.Success){ return $m.Groups[1].Value.Trim() }
     throw "No se pudo identificar archivo .enc generado. Salida: $text"
 }
+function Get-BackupIter(){ $i = if($env:BACKUP_ENC_ITER){[int]$env:BACKUP_ENC_ITER}elseif($dotenv.BACKUP_ENC_ITER){[int]$dotenv.BACKUP_ENC_ITER}else{100000}; if($i -lt 10000){100000}else{$i} }
 function Test-Backup([string]$file){
     if([string]::IsNullOrWhiteSpace($file)){ throw 'BackupFile vacío.' }
     if(-not (Test-Path -LiteralPath $file)){ throw "Backup no existe: $file" }
@@ -100,10 +104,11 @@ function Test-Backup([string]$file){
     if($ctLen -le 0){ throw 'Backup truncado o inválido.' }
     $ct=New-Object byte[] $ctLen; [Array]::Copy($bytes,8+$saltLen+16,$ct,0,$ctLen)
     $stored=New-Object byte[] 32; [Array]::Copy($bytes,$bytes.Length-32,$stored,0,32)
-    $kdf=[Security.Cryptography.Rfc2898DeriveBytes]::new([Text.Encoding]::UTF8.GetBytes($BackupPassword),$salt,100000,[Security.Cryptography.HashAlgorithmName]::SHA256)
+    $iter = Get-BackupIter
+    $kdf=[Security.Cryptography.Rfc2898DeriveBytes]::new([Text.Encoding]::UTF8.GetBytes($BackupPassword),$salt,$iter,[Security.Cryptography.HashAlgorithmName]::SHA256)
     $null=$kdf.GetBytes(32); $macKey=$kdf.GetBytes(32)
     $hmac=[Security.Cryptography.HMACSHA256]::new($macKey)
-    try { $h=$hmac.ComputeHash($iv+$ct) } finally { $hmac.Dispose(); $kdf.Dispose() }
+    try { $hmac.TransformBlock($iv,0,$iv.Length,$null,0)|Out-Null; $hmac.TransformFinalBlock($ct,0,$ct.Length)|Out-Null; $h=$hmac.Hash } finally { $hmac.Dispose(); $kdf.Dispose() }
     $diff=0; for($i=0;$i -lt 32;$i++){ $diff = $diff -bor ($h[$i] -bxor $stored[$i]) }
     if($diff -ne 0){ throw 'HMAC inválido: contraseña incorrecta o archivo alterado.' }
     Write-Host "OK: backup verificado (formato+HMAC): $file" -ForegroundColor Green
@@ -111,14 +116,20 @@ function Test-Backup([string]$file){
 function Restore-Backup([string]$file,[string]$target,[string]$u=$RootUser,[string]$p=$RootPassword){
     Assert-SafeDbName $target 'TargetDb'; Assert-RealAllowed $target; Ensure-Target $target
     if(-not $BackupPassword){ throw 'Falta BackupPassword.' }
-    $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\restore-database.ps1'),'-BackupFile',$file,'-DbName',$target,'-User',$u,'-Password',$BackupPassword)
+    $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $root 'scripts\restore-database.ps1'),'-BackupFile',$file,'-DbName',$target,'-DbHost','127.0.0.1','-Port','3306','-User',$u,'-AllowRealRestore')
     $prev=$env:MYSQL_PWD; $prevSet = Test-Path Env:MYSQL_PWD
     $prevEmpty=$env:MYSQL_PWD_EXPLICIT_EMPTY; $prevEmptySet=Test-Path Env:MYSQL_PWD_EXPLICIT_EMPTY
+    $prevBkp=$env:BACKUP_ENC_PWD; $prevBkpSet=Test-Path Env:BACKUP_ENC_PWD
+    $prevAllow=$env:GSL_ALLOW_REAL_RESTORE; $prevAllowSet=Test-Path Env:GSL_ALLOW_REAL_RESTORE
     try {
         if([string]::IsNullOrEmpty($p)){ Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue; $env:MYSQL_PWD_EXPLICIT_EMPTY='1' }
         else { $env:MYSQL_PWD = "$p"; Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue }
+        $env:BACKUP_ENC_PWD = $BackupPassword
+        if(-not (Is-TestDb $target)){ $env:GSL_ALLOW_REAL_RESTORE = '1' }
         & powershell @args
     } finally {
+        if($prevAllowSet){$env:GSL_ALLOW_REAL_RESTORE=$prevAllow}else{Remove-Item Env:GSL_ALLOW_REAL_RESTORE -ErrorAction SilentlyContinue}
+        if($prevBkpSet){$env:BACKUP_ENC_PWD=$prevBkp}else{Remove-Item Env:BACKUP_ENC_PWD -ErrorAction SilentlyContinue}
         if($prevSet){$env:MYSQL_PWD=$prev}else{Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue}
         if($prevEmptySet){$env:MYSQL_PWD_EXPLICIT_EMPTY=$prevEmpty}else{Remove-Item Env:MYSQL_PWD_EXPLICIT_EMPTY -ErrorAction SilentlyContinue}
     }

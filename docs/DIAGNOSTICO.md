@@ -2,8 +2,8 @@
 
 **Fecha:** 17 de noviembre de 2026  
 **Auditoría:** Fase 1 — Inspección del repositorio (sin cambios funcionales)  
-**Estado:** Proyecto existente, operativo en entorno local, con repositorio Git inicializado.
-**Actualización Fase 1/2 (2026-11-17):** los riesgos S1 (credenciales en `config.php`) y S2 (exposición de `private/`) quedaron resueltos: configuración vía `.env`, `private/.htaccess` y `db/.htaccess` con `Require all denied`, y usuario de aplicación con privilegios mínimos. Este documento conserva la auditoría original como referencia histórica.
+**Estado:** Documento histórico. No usar como fuente de verdad sin contrastar con código actual.
+**Actualizaciones clave:** S1/S2 resueltos (`.env`, `.htaccess`, privilegios mínimos). Exportaciones actuales: XLSX admin + JSON operativo (no CSV). CSRF API: `X-CSRF-Token`. Migraciones: `001-009`. Offboarding con permiso `offboarding.manage` y controles actuales; ver `docs/compliance/SECURITY_GAPS.md` para estado vigente.
 
 ---
 
@@ -44,7 +44,7 @@
 |---|---|
 | `schema.sql` | Crea BD `sirenis_locker_db` y tablas `users`, `lockers`, `movements` |
 | `seed.sql` | 156 lockers originales importados de Excel (valores codificados en hex `CONVERT(0x...)`) |
-| `migrations/001_roles_usuarios.sql` | Añade columna `role` a `users` sin borrar datos |
+| `migrations/001_roles_usuarios.sql` ... `009_users_offboarding_permission.sql` | Evolución de esquema (roles, hardening, triggers, PII locker, sesión, offboarding.manage) |
 
 ### Código interno (`private/`)
 | Archivo | Función |
@@ -60,7 +60,7 @@
 | `register.php` | Registro restringido: primera cuenta solo desde `localhost`; posteriores solo por administrador autenticado |
 | `logout.php` | Cierre de sesión vía POST con validación CSRF |
 | `setup.php` | Redirección (302) a `register.php` |
-| `api.php` | Endpoint único CRUD + auditoría + exportaciones (recurso `bootstrap`, `export`, acciones `assign`, `release`, `transfer`, `status`, `edit`, `reconcile`) con transacciones y `FOR UPDATE` |
+| `api.php` | Endpoint único CRUD + auditoría + exportaciones/admin/offboarding/perfil; mutaciones con CSRF `X-CSRF-Token`, transacciones/bloqueos donde aplica |
 | `manifest.webmanifest` | PWA: nombre `Grand Sirenis Locker App`, `short_name` `Sirenis Locker`, íconos 192/512, `display: standalone` |
 | `sw.js` | Service Worker `lockerflow-shell-v2`: caché estática de assets; excluye API y rutas de autenticación |
 | `offline.html` | Página de aviso sin conexión |
@@ -100,7 +100,7 @@
 | Movimientos | Bitácora de acciones con fecha y responsable; búsqueda y paginación (45 por página) |
 | Incidencias | Detección automática de inconsistencias (duplicados, titulares en disponibles, fechas no validadas, etc.) |
 | Asignación / Liberación / Traslado / Estado / Edición / Validación | Modales con validación, transacción MySQL y registro de movimiento con snapshots `JSON` |
-| Exportación | CSV inventario, CSV historial, JSON respaldo |
+| Exportación | XLSX inventario/historial (admin) y JSON operativo (admin, no respaldo completo BD) |
 | PWA | Instalable, caché estática, aviso offline, sin caché de datos privados |
 
 ---
@@ -118,7 +118,7 @@
 - Roles: `administrador` (crea usuarios y gestiona lockers) y `operador` (gestiona lockers, consulta gráficos y movimientos).
 
 **Debilidades / riesgos:**
-- `config.php` expone usuario `root` y contraseña vacía por defecto (entorno XAMPP común, pero inseguro si se publica).
+- **Histórico resuelto:** `config.php` ya lee `.env`; no usar root en app. Ver sección de actualización al inicio.
 - `private/config.php` no está listado en `.htaccess` (solo bloquea extensiones específicas; `.php` no está bloqueado). Con `php -S` y `-t public` no se expone, pero con Apache sí podría leerse si se configura mal.
 
 ---

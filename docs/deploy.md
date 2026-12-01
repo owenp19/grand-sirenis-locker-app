@@ -1,5 +1,7 @@
 # Guía de despliegue — Grand Sirenis Locker App
 
+**Estado actual:** uso local/intranet. Despliegue en Hostinger, SSL real y transferencia internacional son escenarios futuros pendientes de verificación técnica/jurídica.
+
 Esta app fue diseñada para uso **local o intranet privada**. El despliegue recomendado es un host interno (VPS o servidor del hotel) con HTTPS y acceso restringido. **No se recomienda publicarla en internet abierto** sin una revisión adicional de exposición, porque el alta de la primera cuenta y el registro están limitados a `localhost`.
 
 ## 0. Requisitos previos
@@ -118,14 +120,9 @@ Opcional, **solo desarrollo/pruebas**, después del esquema:
 mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/seed.sql
 ```
 
-Aplica únicamente las migraciones de protección (triggers):
+Instalación nueva: `schema.sql` ya incluye la estructura base; aplica solo migraciones necesarias según estado real. Verifica triggers/protecciones vigentes (`004`, `006`) y confirma columnas/permisos presentes.
 
-```bash
-mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/004_proteccion_movimientos.sql
-mysql -h 127.0.0.1 -u root -p NOMBRE_BASE < db/migrations/006_integridad_estado_titular.sql
-```
-
-**No ejecutes** `001`, `002`, `003`, `007`, `008` ni `009` en una base nueva: roles, índices, `document`, `phone`, `session_version` y `offboarding_manage` ya están en `schema.sql`.
+**No ejecutes ciegamente** `001`-`009` en base nueva. Para instalaciones existentes, usa 3.4 en orden con verificaciones previas.
 
 ### 3.4 Actualización de instalación existente
 
@@ -188,7 +185,7 @@ chown -R www-data:www-data private/runtime
 chmod 700 private/runtime
 ```
 
-Si el directorio no es escribible, el limitador funciona en modo fail-open (no bloquea); conviene corregirlo.
+Si el directorio no es escribible, el limitador de login es fail-closed y responde 503 hasta corregir permisos de `private/runtime`.
 
 ---
 

@@ -7,7 +7,7 @@
 ## ¿Qué se hizo en esta sesión?
 ### Cambio de base de datos (21 nov 2026)
 1. **Nueva base de datos:** creada `sirenis_locker_db` (utf8mb4, InnoDB) a partir de `hotel_lockers` mediante `mysqldump` (volcado y restauración). Datos copiados: 156 lockers, 0 usuarios, 0 movimientos. Respaldo previo guardado en `storage/backups/hotel_lockers_antiguo_2026-11-21_20-07-24.sql`.
-2. **Nuevo usuario de aplicación:** creado `owenpusey`@`%` con contraseña `Sirenis2026!App` y privilegios mínimos (`SELECT, INSERT, UPDATE, DELETE` sobre `sirenis_locker_db.*`).
+2. **Nuevo usuario de aplicación:** creado `owenpusey`@`%` con privilegios mínimos (`SELECT, INSERT, UPDATE, DELETE` sobre `sirenis_locker_db.*`). Las credenciales se almacenan exclusivamente en `.env` (no versionado).
 3. **Configuración del proyecto:** `.env`, `.env.example`, `private/config.php` y scripts de PowerShell (`start-dev.ps1`, `setup-test-db.ps1`, `backup-database.ps1`, `reset-admin-user.php`, `inspect-users.php`) actualizados para usar `sirenis_locker_db` y `owenpusey`.
 4. **Esquema y migraciones:** `db/schema.sql` y migraciones `001` a `006` apuntan a `sirenis_locker_db`. Rol por defecto de `users.role` cambiado a `operador`.
 5. **Corrección de codificación ENUM:** los valores `Dañado` y `Revisión` de la columna `status` estaban corruptos (`Da??ado`, `Revisi??n`) por un fallo de `mysqldump` en Windows. Se restauraron los valores correctos con PHP/PDO (UTF-8).

@@ -13,17 +13,11 @@ Pantalla "Salida de personal" administrativa que permite registrar la liberació
 - `private/bootstrap.php` — helpers de autorización `is_admin()`, `require_login()`, `csrf_token()`, sin cambios
 - `db/schema.sql` — estructura de tablas `users`, `lockers`, `movements`, sin cambios
 
-## 3. Flujo de trabajo
+## 3. Flujo actual (código)
 
-### 3.1 Búsqueda de colaborador
-
-1. El administrador hace clic en "Salida de personal" en la sidebar.
-2. Se muestra la vista con un campo de búsqueda y botón "Buscar".
-3. El administrador ingresa el nombre completo del colaborador (se normalizan espacios, mayúsculas, minúsculas y acentos en el backend).
-4. El sistema consulta `api.php?resource=offboarding&action=search` y muestra:
-   - Si hay **ninguna coincidencia**: mensaje "No se encontraron coincidencias".
-   - Si hay **una coincidencia exacta**: se muestra el preview directo con los lockers del usuario.
-   - Si hay **múltiples coincidencias**: se muestra una lista con lockers, departamento y estado para que el admin seleccione.
+- Acceso: admin o usuario con `offboarding.manage` activo en MySQL (`can_manage_offboarding()`, fail-closed). Sidebar expone `canOffboarding`.
+- `GET api.php?resource=offboarding&action=search|getLockers`: requiere permiso; búsqueda en `lockers` agrupada por titular/departamento/documento con normalización; `getLockers` filtra por esos campos; documento solo hint enmascarado.
+- `POST api.php?resource=offboarding&action=process`: JSON + CSRF + permiso; revalida en `process_offboarding()`. Transacción, `SELECT FOR UPDATE`, verifica titular/departamento/documento/estado, limpia campos de asignación, conserva `previous_owner` e historial; snapshots sanitizados. Sin DELETE en movimientos.
 
 ### 3.2 Previsualización
 
@@ -64,18 +58,14 @@ Tras completar la operación, se muestra un informe en pantalla con:
 - Identificadores de lockers procesados.
 - Estado final de cada locker.
 
-El informe permite imprimir o exportar a CSV usando las capacidades nativas del navegador.
+El informe final se muestra en pantalla y permite impresión mediante navegador (sin exportación CSV específica del módulo).
 
 ## 4. Seguridad implementada
 
-- **Autorización administrativa**: Cada petición al endpoint `process` re-verifica que la sesión tenga rol `administrador` consultando la base de datos (`is_admin()`).
-- **Protección CSRF**: El formulario y los fetch requests incluyen el header `X-CSRF-Token` generado por `csrf_token()`.
-- **Consultas PDO preparadas**: Todas las sentencias SQL usan placeholders y `execute()`, evitando inyección SQL.
-- **Validación de entradas**: Los campos `reason`, `outcome`, `date` y `lockerIds` se validan en servidor antes de procesar.
-- **SELECT FOR UPDATE**: Se bloquean los registros de lockers durante la transacción para evitar race conditions.
-- **Rollback automático**: Si ocurre cualquier error durante la transacción, se deshacen todos los cambios (`$db->rollBack()`).
-- **No operation sin conexión**: El modo offline nunca permite liberar lockers; la operación requiere comunicación activa con la API PHP/MySQL.
-- **Sin datos personales en IndexedDB**: Los borradores o caché no almacenan datos sensibles del colaborador.
+- Permiso `can_manage_offboarding()` leído en MySQL por petición (admin por rol o `offboarding_manage=1`), fail-closed. `process_offboarding()` revalida.
+- CSRF en mutaciones (`X-CSRF-Token`), PDO preparado, validación/normalización de entrada.
+- `SELECT FOR UPDATE`, transacción, rollback ante error; sin DELETE en `movements`.
+- Búsqueda por titular real en `lockers`; no libera por coincidencia parcial. Snapshots sanitizados por allowlist.
 
 ## 5. Estados visuales
 
@@ -96,21 +86,9 @@ El informe permite imprimir o exportar a CSV usando las capacidades nativas del 
 - No se usan librerías externas ni CDN.
 - La CSS usa variables CSS definidas en `theme.css` y `app.css`.
 
-## 7. Reparación de la API de salida de personal (Fase 2)
-
-- `public/api.php`: `process_offboarding` inicializa la conexión antes de usarla; las rutas GET `search`/`getLockers` leen `$db` ya inicializado y exigen rol `administrador`.
-- La búsqueda consulta titulares reales de `lockers` (agrupados por titular) en vez de `users`, con normalización de acentos; los homónimos se resuelven mediante selección explícita del administrador. Nunca se libera por coincidencia parcial de nombre.
-- Se corrigieron `prepare()`/`execute()`/`fetchAll()` (el `execute` devuelve bool, no statement) y los placeholders `IN (?, ?, ...)` válidos.
-- Los IDs de locker se sanan (cadenas alfanuméricas, únicos, lista no vacía); nunca se ejecutan `DELETE` sobre movimientos históricos.
-- El proceso valida el rol administrador, inicia la transacción, bloquea con `SELECT FOR UPDATE`, verifica dentro de la transacción el estado y el titular de cada locker, conserva el historial de movimientos, aplica `rollback` ante cualquier fallo y genera informe de liberados / ya disponibles / errores.
-- Se corrigió la interpolación de observaciones (`$notes` se concatena correctamente).
-- `public/assets/js/app.js`: `offboardingSearch` y `offboardingConfirm` envían el cuerpo como JSON (`action`, `lockerIds`, `person`, `reason`, `notes`, `outcome`, `date`) para que los parámetros lleguen al backend.
-
-## 6. Pendientes
-
-- Realizar pruebas E2E con una base de datos aislada.
-- Probar los casos: colaborador con un locker, varios lockers, nombre inexistente, nombre con acentos, personas con nombres iguales, locker ya disponible, operator intentando acceder, solicitud sin CSRF, error durante la transacción, solicitud duplicada.
-- Verificar que el historial de movimientos permanezca intacto después de la operación.
+## 5. Pendientes / notas
+- Mantener pruebas E2E aisladas para offboarding (homónimos, CSRF, rollback, permisos, sin DELETE movimientos).
+- Secciones históricas antiguas depuradas; este archivo refleja estado actual del código.
 
 ## Permiso `offboarding.manage` (2026-11-29)
 - `db/migrations/009_users_offboarding_permission.sql` añade `users.offboarding_manage TINYINT(1) DEFAULT 0` (idempotente; también en `schema.sql`). Los operadores existentes NO quedan autorizados por defecto; los administradores acceden por rol.

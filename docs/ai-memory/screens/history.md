@@ -1,22 +1,17 @@
 # history.md — Memoria de pantalla
 
 ## Objetivo
-Bitácora de movimientos (`#history`): historial de asignaciones, liberaciones, traslados, estados físicos, correcciones y validaciones, con búsqueda y exportación CSV.
+Bitácora de movimientos (`#history`): historial de asignaciones, liberaciones, traslados, estados físicos, correcciones y validaciones, con búsqueda y exportación XLSX admin.
 
 ## Archivos
-- `public/assets/js/app.js` — `movementsPage()`, `filterControls('history')`, `pager()`.
+- `public/assets/js/app.js` — `movementsPage()`, búsqueda/paginación UI.
 - `public/assets/css/management.css` — hero, toolbar, panel y timeline.
-- `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=history`, límite 10000) usando plantilla privada `private/templates/bitacora_movimientos.xlsx`. XLSX sin tablas estructuradas (AutoFilter de hoja) para evitar reparación de Excel.
+- `public/api.php` + `private/export_excel.php` — exportación XLSX admin-only (`resource=export&type=history`, límite 10000), plantilla `private/templates/bitacora_movimientos.xlsx`.
 
-## UI (2026-11-25)
-- Hero navy con chips: total de registros, coincidencias y orden cronológico.
-- Botón “Exportar Excel” en el hero.
-- Barra de búsqueda en tarjeta propia.
-- Timeline en panel con icono por tipo de movimiento, pill de locker, descripción y responsable.
-- Responsive: hero apilado y metadatos en columna en móvil.
+## Estado actual
+- Paginación servidor en lotes (`dashboard?page=N&limit=20`, `LIMIT ? OFFSET ?`), botón “Cargar 20 más”.
+- Exportación XLSX admin-only, máx. 10000 filas; no CSV. No inventar registros históricos.
 
 ## Reglas
-- No inventar registros históricos previos al sistema.
-- Solo lectura; la exportación usa `data-action="exportHistory"`.
-- Fase 14: paginación servidor en lotes de 20 (`dashboard?page=N&limit=20`, `LIMIT ? OFFSET ?` preparado)
-  con botón "Cargar 20 más". La exportación CSV sigue siendo completa hasta 50 000 registros.
+- Solo lectura en UI; acción exportación `data-action="exportHistory"`.
+- Contrastar con `api.php`/`export_excel.php` antes de cambios.

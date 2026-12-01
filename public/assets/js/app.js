@@ -35,7 +35,7 @@ const nfmt=v=>new Intl.NumberFormat('es-CO').format(v);
 const compare=(a,b)=>{const aa=a.id.split('-').map(Number),bb=b.id.split('-').map(Number);return aa[0]-bb[0]||aa[1]-bb[1]};
 const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
 const initialPage=(location.hash||'').slice(1);
-const S={lockers:[],movements:[],user:{name:'Responsable',role:'operador',isAdmin:false},page:PAGES[initialPage]?initialPage:'dashboard',filter:'',block:'',search:'',pageNum:1,historySearch:'',loaded:false,installPrompt:null,searchTimer:null,lastFocus:null,activityRange:14,serverTime:'',loadedAt:0,activeTab:'inventario',_lastPage:null,serverStatus:'checking',certificate:null,attention:false};
+const S={lockers:[],movements:[],user:{name:'Responsable',role:'operador',isAdmin:false},page:PAGES[initialPage]?initialPage:'dashboard',filter:'',block:'',search:'',pageNum:1,historySearch:'',loaded:false,installPrompt:null,searchTimer:null,lastFocus:null,activityRange:14,serverTime:'',loadedAt:0,activeTab:'inventario',_lastPage:null,serverStatus:'checking',certificate:null,attention:false,movementStats:null};
 let timer;
 const API_TIMEOUT=8000;
 const STATUS_TIMEOUT=6000;
@@ -70,6 +70,7 @@ async function load(refresh=true,force=false){
     S.lockers=d.lockers||[];S.movements=d.movements||[];S.user=d.user||S.user;
     S.serverTime=d.serverTime||'';S.loadedAt=Date.now();S.loaded=true;
     S.historyPage=1;S.historyHasMore=(d.movements||[]).length>=20;
+    S.movementStats=null;
   })();
   try{await loadInFlight}finally{if(seq===loadSeq)loadInFlight=null}
   if(refresh){render();playViewEnter()}
@@ -79,6 +80,13 @@ async function loadHistoryPage(page){
   S.movements=(S.movements||[]).concat(d.movements||[]);
   S.historyPage=page;S.historyHasMore=(d.movements||[]).length>=20;
   render();
+}
+async function loadDashboardStats(force=false){
+  if(!force && S.movementStats && S.movementStats.ranges && S.movementStats.ranges[String(S.activityRange)]) return S.movementStats;
+  const d=await request('dashboard',null,{stats:1,page:1,limit:1});
+  if(d.movementStats) S.movementStats=d.movementStats;
+  if(d.serverTime) S.serverTime=d.serverTime;
+  return S.movementStats;
 }
 function playViewEnter(){const view=el('view');if(!view)return;view.classList.remove('view-enter');void view.offsetWidth;view.classList.add('view-enter');clearTimeout(playViewEnter.timer);playViewEnter.timer=setTimeout(()=>view.classList.remove('view-enter'),1200)}
 function applyUser(user,emit=true){if(!user||!user.name)return;S.user.name=user.name;if(user.username)S.user.username=user.username;const n=el('topbarUserName');if(n)n.textContent=user.name;const i=el('topbarUserInitial');if(i)i.textContent=String(user.name).trim().charAt(0).toUpperCase()||'?';if(emit)broadcast({type:'user',name:user.name,username:S.user.username})}
@@ -134,19 +142,10 @@ function donutChart(){
   }).join('');
   return `<div class="donut-layout"><div class="donut-figure"><svg class="donut" viewBox="0 0 200 200" role="img" aria-label="Ocupación del inventario: ${occupancy}%. ${label}. Total: ${c.total} lockers."><circle class="donut-track" cx="100" cy="100" r="${r}" fill="none" stroke-width="18"/>${segments}<text x="100" y="98" text-anchor="middle" class="donut-center-strong">${occupancy}%</text><text x="100" y="119" text-anchor="middle" class="donut-center-caption">OCUPACIÓN</text></svg><p class="donut-foot"><b>${nfmt(c.Asignado)}</b> de ${nfmt(c.total)} lockers asignados</p></div><div class="legend" role="group" aria-label="Distribución por estado">${rows}</div></div>`;
 }
-function activitySeries(days){
-  const base=new Date();base.setHours(12,0,0,0);
-  const list=[];
-  for(let i=days-1;i>=0;i--){const d=new Date(base);d.setDate(d.getDate()-i);list.push({date:d,count:0})}
-  const index=new Map(list.map((b,i)=>[localKey(b.date),i]));
-  for(const m of S.movements){const i=index.get(String(m.at||'').slice(0,10));if(i!==undefined)list[i].count++}
-  return list;
-}
-function previousTotal(days){
-  const base=new Date();base.setHours(12,0,0,0);
-  const keys=new Set();
-  for(let i=days*2-1;i>=days;i--){const d=new Date(base);d.setDate(d.getDate()-i);keys.add(localKey(d))}
-  return S.movements.filter(m=>keys.has(String(m.at||'').slice(0,10))).length;
+function activityData(days){
+  const stats=S.movementStats&&S.movementStats.ranges?S.movementStats.ranges[String(days)]:null;
+  if(stats) return {series:(stats.series||[]).map(x=>({date:new Date(String(x.date)+'T12:00:00'),count:Number(x.count)||0})),total:Number(stats.total)||0,previous:Number(stats.previousTotal)||0,fromSql:true};
+  return {series:[],total:0,previous:0,fromSql:false};
 }
 function trendTag(current,previous){
   let cls='is-flat',name='trending-up',text='Sin cambios';
@@ -160,13 +159,17 @@ function emptyActivity(days){
 }
 function activityChart(){
   const days=S.activityRange;
-  const series=activitySeries(days);
-  const total=series.reduce((a,b)=>a+b.count,0);
-  const previous=previousTotal(days);
-  const peak=series.reduce((a,b)=>b.count>a.count?b:a,series[0]||{count:0});
-  const note=S.movements.length>=500?' · base: últimos 500 movimientos':'';
+  const data=activityData(days);
+  const series=data.series;
+  const total=data.total;
+  const previous=data.previous;
+  const peak=series.reduce((a,b)=>b.count>a.count?b:a,series[0]||{date:new Date(),count:0});
+  const note=data.fromSql?' · agregado en MySQL (America/Bogota)':' · cargando agregados';
   const tabs=`<div class="segmented" role="group" aria-label="Rango de actividad">${RANGES.map(n=>`<button type="button" data-action="activityRange" data-id="${n}" aria-pressed="${n===days}">${n} días</button>`).join('')}</div>`;
   const head=`<div class="panel-head"><div class="panel-heading"><span class="panel-icon" aria-hidden="true">${icon('activity')}</span><div><h2>Actividad operativa</h2><p>Movimientos registrados por día${esc(note)}</p></div></div><div class="panel-tools">${tabs}</div></div>`;
+  if(!data.fromSql){
+    return `<section class="panel">${head}<div class="panel-body"><div class="empty"><span class="empty-icon">${icon('activity')}</span>Cargando agregados de actividad desde MySQL...</div></div></section>`;
+  }
   if(!total){
     return `<section class="panel">${head}<div class="panel-body">${emptyActivity(days)}<div class="chart-summary"><span>Periodo: <b>${days} días</b></span>${trendTag(0,previous)}<span>Comparado con los ${days} días anteriores.</span></div></div></section>`;
   }
@@ -215,13 +218,14 @@ function dashboardHero(actions){
 }
 function dashboard(){
   const c=count();
-  const attention=c['Sin llave']+c.Dañado+c.Bloqueado+c.Ocupado+c.Revisión;
+  const attention=ATTENTION_STATUSES.reduce((a,s)=>a+(c[s]||0),0);
   const list=blocks();
   const pct=v=>c.total?v/c.total*100:0;
   const occupancy=c.total?Math.round(c.Asignado/c.total*100):0;
   const issueList=issues();
   const updated=S.serverTime?fmtClock(S.serverTime):fmtClock(new Date().toISOString());
-  const actions=`<button type="button" class="btn" data-action="refresh">${icon('refresh-cw')} Actualizar</button>${button('assign','Asignar locker','btn btn-primary','','plus')}${S.user.isAdmin?button('exportBackup','Respaldo JSON','btn','','download'):''}`;
+  const movementTotal=S.movementStats?Number(S.movementStats.total)||0:null;
+  const actions=`<button type="button" class="btn" data-action="refresh">${icon('refresh-cw')} Actualizar</button>${button('assign','Asignar locker','btn btn-primary','','plus')}${S.user.isAdmin?`<button type="button" class="btn" data-action="exportBackup" title="Exportación operativa, no sustituye respaldo completo de MariaDB">${icon('download')} Exportación operativa JSON</button>`:''}`;
   return `${dashboardHero(actions)}
   <div class="dash-meta"><span><strong>${nfmt(c.total)}</strong> lockers</span><span><strong>${list.length}</strong> bloques</span><span>Ocupación <strong>${occupancy}%</strong></span><span class="dash-meta-live"><span class="status-dot" aria-hidden="true"></span>Datos desde MySQL · ${esc(updated)}</span></div>
   <section class="stats" aria-label="Indicadores del inventario">
@@ -230,7 +234,7 @@ function dashboard(){
     ${statCard('Disponibles',nfmt(c.Disponible),'key-round','Listos para asignar','teal',pct(c.Disponible),'','viewAvailable','','Ver lockers disponibles')}
     ${statCard('Ocupación',occupancy,'gauge','Asignados sobre el total','gold',null,'%','filterStatus','Asignado','Ver lockers asignados desde ocupación')}
     ${statCard('Requieren atención',nfmt(attention),'triangle-alert','No asignables por ahora','amber',pct(attention),'','toggleAttention','','Abrir lockers que requieren atención')}
-    ${statCard('Movimientos',nfmt(S.movements.length),'history',S.movements.length>=500?'Últimos 500 registros':'Registrados en la bitácora','navy',null,'','viewHistory','','Abrir bitácora de movimientos')}
+    ${statCard('Movimientos',movementTotal===null?'…':nfmt(movementTotal),'history',movementTotal===null?'Calculando total real en MySQL':'Total real en bitácora','navy',null,'','viewHistory','','Abrir bitácora de movimientos')}
   </section>
   <div class="dash-grid">
     <section class="panel"><div class="panel-head"><div class="panel-heading"><span class="panel-icon" aria-hidden="true">${icon('chart-column')}</span><div><h2>Ocupación del inventario</h2><p>Distribución real por estado</p></div></div>${button('viewLockers','Ver inventario','btn btn-sm','','boxes')}</div><div class="panel-body">${donutChart()}</div></section>
@@ -489,6 +493,9 @@ function render(){
     window.Profile.mount(el('view'));
   }
   S._lastPage = S.page;
+  if (S.page === 'dashboard' && !S.movementStats) {
+    loadDashboardStats().then(()=>{ if(S.page==='dashboard') render(); }).catch(()=>{});
+  }
 
   /* Indicador de estado del servidor en sidebar (comprobación real, no solo navigator.onLine) */
   updateServerStatusIndicator();
@@ -702,7 +709,7 @@ function openCertificate(){
 async function refreshDashboard(){
   const btn=document.querySelector('[data-action="refresh"]');
   if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}
-  try{await load(false);render();notify('Datos actualizados desde MySQL.')}
+  try{await load(false);S.movementStats=null;await loadDashboardStats(true);render();notify('Datos actualizados desde MySQL.')}
   catch(e){notify(e.message,true)}
   finally{const next=document.querySelector('[data-action="refresh"]');if(next){next.disabled=false;next.removeAttribute('aria-busy')}}
 }
@@ -712,7 +719,7 @@ function handle(action,id=''){
   if(action==='filterStatus'){go('lockers',true,{filter:id});return}
   if(action==='viewAvailable'){go('lockers',true,{filter:'Disponible'});return}
   if(action==='toggleAttention'){S.attention=id==='off'?false:!S.attention;S.page='lockers';S.activeTab='inventario';S.filter='';S.pageNum=1;if(location.hash!=='#lockers')history.pushState({},'', '#lockers');render();announce(S.attention?`Requieren atención: ${attentionLockers().length}`:'Inventario completo');return}
-  if(action==='activityRange'){const n=Number(id);if(RANGES.includes(n)&&n!==S.activityRange){S.activityRange=n;render();document.querySelector(`[data-action="activityRange"][data-id="${n}"]`)?.focus({preventScroll:true})}return}
+  if(action==='activityRange'){const n=Number(id);if(RANGES.includes(n)&&n!==S.activityRange){S.activityRange=n;render();loadDashboardStats().then(()=>{if(S.page==='dashboard'&&S.activityRange===n)render()}).catch(()=>{});document.querySelector(`[data-action="activityRange"][data-id="${n}"]`)?.focus({preventScroll:true})}return}
   if(action==='refresh'){refreshDashboard();return}
   if(action==='gestionTab'){S.activeTab=id;S.page=id==='inventario'?'lockers':'people';if(id!=='inventario')S.attention=false;if(location.hash!==`#${S.page}`)history.pushState({},'',`#${S.page}`);render();el('view').querySelector('h1')?.focus({preventScroll:true});announce(`Vista: ${id==='inventario'?'Inventario':'Colaboradores'}`);return}
   if(action==='viewLockers'){go('lockers');return}if(action==='viewHistory'){go('history');return}if(action==='viewIssues'){go('issues');return}

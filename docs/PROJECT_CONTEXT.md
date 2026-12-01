@@ -8,13 +8,14 @@ Sector hospitalidad / hoteles. El sistema gestiona el inventario de lockers, qui
 
 ## Alcance funcional (según código real)
 - Autenticación: login, registro restringido (primera cuenta solo desde `localhost`; cuentas posteriores solo por administrador), logout con CSRF.
-- Dashboard: estadísticas, gráfico de distribución (donut), ocupación por bloque (13 bloques), acciones rápidas, movimientos recientes.
+- Dashboard: KPIs/actividad agregados desde MySQL; acciones rápidas; no carga bitácora completa al navegador.
 - Inventario: tabla de lockers con filtros por estado, bloque y búsqueda; paginación (16 por página).
 - Colaboradores: titulares asignados con departamento, jefe y locker.
-- Movimientos: bitácora con fecha, acción, locker y responsable; paginación (45 por página); hasta 500 recientes en pantalla, CSV completo para exportar.
-- Incidencias: detección automática de inconsistencias (duplicados de titular, titular en locker disponible, asignación sin nombre, fechas no validadas, posible duplicado).
-- Operaciones sobre lockers: asignar, liberar, trasladar, cambiar estado físico, editar asignación, validar/reconciliar. Cada operación usa transacción MySQL y registra movimiento con snapshots JSON (`before`/`after`).
-- Exportación: inventario CSV, historial CSV, respaldo JSON.
+- Movimientos: bitácora con fecha, acción, locker y responsable; carga paginada bajo demanda. Exportación historial XLSX solo admin, máx. 10000 filas por solicitud.
+- Incidencias: detección automática de inconsistencias y reconciliación.
+- Operaciones sobre lockers: asignar, liberar, trasladar, cambiar estado físico, editar asignación, validar/reconciliar. Cada operación usa transacción MySQL y registra movimiento con snapshots JSON sanitizados (`before`/`after`, allowlist).
+- Salida de personal: búsqueda por titular y liberación controlada; acceso admin o usuario con `offboarding.manage` activo en MySQL (fail-closed).
+- Exportación: inventario XLSX e historial XLSX (admin, historial máx. 10000 filas por solicitud) y exportación operativa JSON (admin, sin PII sensible/snapshots, truncamiento documentado; no sustituye respaldo completo MariaDB).
 - PWA: manifiesto, service worker con caché solo de assets estáticos, página offline. No cachea API ni datos privados; no hay sincronización offline.
 
 ## Limitaciones
