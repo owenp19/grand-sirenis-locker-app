@@ -2274,7 +2274,7 @@ h1, h2, h3, p { margin-top: 0; }
     min-height: 48px;
     padding: 11px 14px;
     border-radius: 12px;
-    font-size: 14px;
+    font-size: 15px;
     color: #fff;
     background: transparent;
     border: 1px solid transparent;
@@ -2483,7 +2483,6 @@ h1, h2, h3, p { margin-top: 0; }
   .stat { min-height: 118px; }
   .stat-label { max-width: none; }
   .donut { width: 158px; height: 158px; flex-basis: 158px; }
-  .nav-text { font-size: 9px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
