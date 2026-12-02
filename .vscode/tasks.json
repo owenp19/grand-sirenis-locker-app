@@ -13,6 +13,18 @@
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": [],
       "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}
+    },
+    {
+      "label": "Grand Sirenis Locker: desplegar a Hostinger",
+      "type": "shell",
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\deploy-hostinger.ps1"],
+      "windows": {
+        "command": "powershell",
+        "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\deploy-hostinger.ps1"]
+      },
+      "problemMatcher": [],
+      "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}
     }
   ]
 }

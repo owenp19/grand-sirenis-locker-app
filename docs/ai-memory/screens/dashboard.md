@@ -75,3 +75,4 @@ Centro operativo del sistema. Resume ocupación, actividad y operaciones del inv
 - (Opcional futuro: corregir el `pattern` de register.php en una tarea aparte.)
 - **Generación acta PDF**: funcionalidad implementada - al confirmar asignación aparece botón "Descargar acta" que genera PDF de 2 páginas con datos de MySQL. Nota: validación `node --check` reporta falso positivo por comillas anidadas en string `onload`, funcionalidad verificada en navegador.
 - **2026-11-29 KPIs accionables**: tarjetas KPI del dashboard son botones interactivos (hover/focus/teclado) que navegan a `#lockers`/`#history` aplicando filtros existentes (`filterStatus`, `viewAvailable`, `toggleAttention`, `viewLockers`, `viewHistory`). Sin nuevos endpoints ni cambios de cálculo KPI.
+- **2026-12-02 selector de rango móvil**: `.segmented button` usa `font-size: 14px`, `min-height: 34px` y `padding: 6px 12px` en `<=720px`; el selector de 7/30/90 días se mantiene dentro del ancho en 390px.

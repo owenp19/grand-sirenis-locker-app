@@ -1,0 +1,54 @@
+# Grand Sirenis Locker App · .htaccess del directorio público
+# Compatible con Apache 2.4 y LiteSpeed (Hostinger).
+# No fuerza HTTPS: el certificado se configurará cuando Hostinger lo emita.
+# No define Content-Security-Policy: la aplicación ya la envía desde PHP.
+
+# 1. Sin listado de directorios ni negociación de contenido.
+Options -Indexes -MultiViews
+
+# 2. Entrada principal de la aplicación.
+DirectoryIndex index.php
+
+# 3. Bloquear archivos ocultos (.env, .git, .htaccess, .user.ini, etc.).
+<FilesMatch "(?i)^\.">
+    Require all denied
+</FilesMatch>
+
+# 4. Bloquear extensiones sensibles, bases de datos y respaldos.
+<FilesMatch "(?i)\.(env|sql|sqlite|sqlite3|db|dump|log|bak|old|orig|save|swp|swo|tmp|temp|backup|bkp|zip|7z|rar|gz|tgz|tar|bz2|xz|ini|conf|config|yml|yaml|inc|phps|phtml|sh|ps1|bat|cmd|lock|dist|md|markdown|rst|adoc)$">
+    Require all denied
+</FilesMatch>
+
+# 5. Bloquear nombres de configuración, documentación y artefactos de desarrollo.
+<FilesMatch "(?i)^(?:composer\.(?:json|lock)|package(?:-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|tsconfig\.json|playwright\.config\.js|phpunit\.xml(?:\.dist)?|dockerfile|docker-compose\.ya?ml|makefile|readme(?:\.md|\.txt)?|license(?:\.md|\.txt)?|changelog(?:\.md|\.txt)?|contributing(?:\.md|\.txt)?|security(?:\.md|\.txt)?|code_of_conduct(?:\.md|\.txt)?|thumbs\.db|ehthumbs\.db|desktop\.ini|config|configuration|settings|secrets|credentials|bootstrap|database|db)$">
+    Require all denied
+</FilesMatch>
+
+# 6. Bloquear copias de trabajo y respaldos de archivos.
+<FilesMatch "(?i)(?:~|^#.*#$|\.php\.(?:bak|old|orig|save|swp|tmp|backup|bkp))$">
+    Require all denied
+</FilesMatch>
+
+# 7. Bloquear configuraciones PHP si aparecen por error en el directorio público.
+<FilesMatch "(?i)^(?:config|bootstrap|database|db|settings|secrets|credentials)\.php$">
+    Require all denied
+</FilesMatch>
+
+# 8. Rutas internas y archivos ocultos que nunca deben servirse.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # .well-known siempre disponible (ACME, validación de dominio y certificados).
+    RewriteRule ^\.well-known(?:/|$) - [L]
+
+    # Archivos y directorios ocultos, excepto .well-known.
+    RewriteRule ^\.(?!well-known(?:/|$)) - [F,L,NC]
+
+    # Directorios internos si se copian por error dentro del directorio público.
+    RewriteRule ^(?:private|db|vendor|docs|tests|scripts|storage|logs|runtime|node_modules|backups?)(?:/|$) - [F,L,NC]
+</IfModule>
+
+# 9. MIME correcto para el manifest de la PWA.
+<IfModule mod_mime.c>
+    AddType application/manifest+json .webmanifest
+</IfModule>
