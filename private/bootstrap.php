@@ -9,7 +9,7 @@ ini_set('session.use_only_cookies', '1');
 ini_set('session.use_trans_sid', '0');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
-ini_set('session.gc_maxlifetime', '14400');
+ini_set('session.gc_maxlifetime', '1800');
 
 $isHttps = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 session_name('LOCKERS_HOTEL_SESSION');
@@ -54,13 +54,13 @@ function csrf_valid(string $value): bool { return hash_equals(csrf_token(), $val
 function current_user(): ?array {
     if (empty($_SESSION['user']) || !is_array($_SESSION['user'])) return null;
     $now = time();
-    // Expiración por inactividad (4 h) y expiración absoluta de la sesión (12 h).
+    // Expiración por inactividad (30 min) y expiración absoluta de la sesión (12 h).
     $started = (int) ($_SESSION['started_at'] ?? $now);
     if ($started > 0 && ($now - $started) > 12 * 3600) {
         unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
         return null;
     }
-    if (($now - (int) ($_SESSION['last_seen'] ?? 0)) > 4 * 3600) {
+    if (($now - (int) ($_SESSION['last_seen'] ?? 0)) > 30 * 60) {
         unset($_SESSION['user'], $_SESSION['last_seen'], $_SESSION['started_at'], $_SESSION['session_version']);
         return null;
     }

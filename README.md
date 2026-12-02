@@ -87,7 +87,7 @@ La autorización se valida en PHP; la UI oculta acciones, pero no es la fuente d
 
 ## 6. Seguridad
 
-- **Autenticación:** sesiones PHP, `password_hash`/`password_verify`, regeneración de sesión, cookies `HttpOnly`, `SameSite=Lax`, `Secure` cuando HTTPS.
+- **Autenticación:** sesiones PHP, `password_hash`/`password_verify`, regeneración de sesión, cookies `HttpOnly`, `SameSite=Lax`, `Secure` cuando HTTPS. Cierre por inactividad de 30 min y límite absoluto de 12 h; contraseñas de 12 a 128 caracteres.
 - **CSRF:** token en formularios y cabecera `X-CSRF-Token` para operaciones API.
 - **Autorización:** checks de rol/permiso en backend (`is_admin()`, `can_manage_offboarding()`).
 - **SQL seguro:** PDO con consultas preparadas y `EMULATE_PREPARES=false`.
@@ -131,10 +131,12 @@ La autorización se valida en PHP; la UI oculta acciones, pero no es la fuente d
 - **Migraciones:** `db/migrations/001_roles_usuarios.sql` a `009_users_offboarding_permission.sql`. Aplicar en orden en instalaciones existentes.
 - **Precaución:** no ejecutar `seed.sql` sobre una BD con datos reales. Hacer respaldo antes de migrar.
 
-Backup local:
+Backup local cifrado (AES-256-CBC, clave `BACKUP_ENC_PWD`, sin contraseñas en la línea de comandos):
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-database.ps1
 ```
+
+`scripts/restore-database.ps1` valida la clave y el archivo `.sql.enc` antes de restaurar. Los respaldos SQL antiguos sin cifrar pueden aislarse fuera del repositorio con `scripts/quarantine-plaintext-backups.ps1`.
 
 ## 9. PWA
 
@@ -154,4 +156,4 @@ php -l public/api.php
 node --check public/assets/js/app.js
 ```
 
-`test:e2e:isolated` usa base aislada mediante `scripts/setup-test-db.ps1` y `scripts/run-e2e.ps1`. No se incluyen resultados de pruebas en este README porque dependen del entorno y no fueron ejecutados en esta actualización.
+`test:e2e:isolated` usa base aislada mediante `scripts/setup-test-db.ps1` y `scripts/run-e2e.ps1`; requiere MySQL local y recrea únicamente bases cuyo nombre termina en `_test`/`_e2e`. `package:production` genera el paquete de despliegue excluyendo respaldos, entornos, pruebas y archivos temporales. Los resultados dependen del entorno local y deben verificarse antes de desplegar.

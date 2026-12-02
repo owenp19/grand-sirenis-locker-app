@@ -159,15 +159,15 @@
           <div class="profile-fields">
             <div class="form-item">
               <label for="changeCurrentPassword">Contraseña actual</label>
-              <input type="password" id="changeCurrentPassword" placeholder="Escribe tu contraseña actual" maxlength="512" required autocomplete="current-password">
+              <input type="password" id="changeCurrentPassword" placeholder="Escribe tu contraseña actual" minlength="12" maxlength="128" required autocomplete="current-password">
             </div>
             <div class="form-item">
               <label for="changeNewPassword">Nueva contraseña</label>
-              <input type="password" id="changeNewPassword" placeholder="Escribe la nueva contraseña" maxlength="512" required autocomplete="new-password">
+              <input type="password" id="changeNewPassword" placeholder="Escribe la nueva contraseña" minlength="12" maxlength="128" required autocomplete="new-password">
             </div>
             <div class="form-item">
               <label for="changeConfirmPassword">Confirmar nueva contraseña</label>
-              <input type="password" id="changeConfirmPassword" placeholder="Confirma la nueva contraseña" maxlength="512" required autocomplete="new-password">
+              <input type="password" id="changeConfirmPassword" placeholder="Confirma la nueva contraseña" minlength="12" maxlength="128" required autocomplete="new-password">
             </div>
           </div>
           <div class="profile-actions">

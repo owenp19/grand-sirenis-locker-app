@@ -15,9 +15,7 @@ param(
     [string]$DbHost = '',
     [int]$Port = 0,
     [string]$User = '',
-    [string]$Password = '',
-    [string]$RootUser = 'root',
-    [string]$RootPassword = ''
+    [string]$RootUser = 'root'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,8 +27,8 @@ $dotenv = Read-DotEnv (Join-Path $root '.env')
 if(-not $DbHost){ $DbHost = if($dotenv.DB_HOST){$dotenv.DB_HOST}else{'127.0.0.1'} }
 if($Port -le 0){ $Port = if($dotenv.DB_PORT){[int]$dotenv.DB_PORT}else{3306} }
 if(-not $User){ $User = if($dotenv.DB_USER){$dotenv.DB_USER}else{'root'} }
-if(-not $Password){ $Password = if($dotenv.DB_PASSWORD){$dotenv.DB_PASSWORD}else{''} }
-if(-not $RootPassword){ $RootPassword = if($env:MYSQL_ROOT_PWD){$env:MYSQL_ROOT_PWD}elseif($dotenv.MYSQL_ROOT_PWD){$dotenv.MYSQL_ROOT_PWD}else{''} }
+$Password = if($env:DB_PASSWORD){$env:DB_PASSWORD}elseif($dotenv.DB_PASSWORD){$dotenv.DB_PASSWORD}else{''}
+$RootPassword = if($env:MYSQL_ROOT_PWD){$env:MYSQL_ROOT_PWD}elseif($dotenv.MYSQL_ROOT_PWD){$dotenv.MYSQL_ROOT_PWD}else{''}
 
 $mysql = 'C:\xampp\mysql\bin\mysql.exe'
 if(-not (Test-Path $mysql)){ $mysql = (Get-Command mysql -ErrorAction Stop).Source }
@@ -117,4 +115,6 @@ New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 $reportPath = Join-Path $reportDir ("verify_{0}_to_{1}_{2}.json" -f $SourceDb,$TargetDb,(Get-Date -Format 'yyyyMMdd_HHmmss'))
 $result | ConvertTo-Json -Depth 6 | Set-Content -Path $reportPath -Encoding UTF8
 Write-Host "REPORT: $reportPath"
+if($Password){ $Password = '' }
+if($RootPassword){ $RootPassword = '' }
 if($failures.Count -gt 0){ exit 1 } else { exit 0 }

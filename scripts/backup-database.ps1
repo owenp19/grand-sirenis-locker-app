@@ -7,8 +7,8 @@
     Cifrado autenticado (encrypt-then-MAC):
       * Confidencialidad: AES-256-CBC con clave derivada mediante PBKDF2-HMAC-SHA256.
       * Integridad: HMAC-SHA256 sobre (IV || texto_cifrado), verificado antes de descifrar.
-    Ninguna contraseña viaja en la línea de comandos (se usa BACKUP_ENC_PWD o -Password
-    y se pasa a clases criptográficas de .NET en memoria).
+    Ninguna contraseña viaja en la línea de comandos (BACKUP_ENC_PWD desde entorno/.env
+    o -PromptPassword con Read-Host -AsSecureString; se pasa a .NET en memoria).
     El archivo SQL sin cifrado se crea en un directorio temporal privado y se elimina
     en el bloque finally, incluso si ocurre un error.
     No se eliminan respaldos anteriores sin autorización explícita.
@@ -27,7 +27,6 @@ param(
     [int]$Port = 0,
     [string]$User = '',
     [string]$OutputDir = '',
-    [string]$Password = '',
     [switch]$PromptPassword,
     [switch]$ApplyRetention,   # Solo aplica retención si se pasa explícitamente (nunca por defecto)
     [int]$RetentionDays = 30,
@@ -96,17 +95,15 @@ if (-not $RetentionDays) { $RetentionDays = if ($dotenv.ContainsKey('BACKUP_RETE
 if (-not $LogFile) { $LogFile = Join-Path $root 'logs\backup.log' }
 
 # ── Clave de cifrado (nunca en línea de comandos) ─────────────────────────────
-if (-not $Password) {
-    $Password = if ($dotenv.ContainsKey('BACKUP_ENC_PWD') -and $dotenv['BACKUP_ENC_PWD']) { $dotenv['BACKUP_ENC_PWD'] } else { '' }
-}
+$Password = if ($env:BACKUP_ENC_PWD) { $env:BACKUP_ENC_PWD } elseif ($dotenv.ContainsKey('BACKUP_ENC_PWD') -and $dotenv['BACKUP_ENC_PWD']) { $dotenv['BACKUP_ENC_PWD'] } else { '' }
 if (-not $Password -and $PromptPassword) {
     $secure = Read-Host "Contraseña de cifrado de respaldos" -AsSecureString
     $ptr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try { $Password = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($ptr) }
-    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secure = $null }
 }
 if (-not $Password -or $Password.Length -lt 8) {
-    throw 'Falta contraseña de cifrado de respaldos (BACKUP_ENC_PWD o -Password, mínimo 8 caracteres).'
+    throw 'Falta contraseña de cifrado de respaldos (BACKUP_ENC_PWD o -PromptPassword, mínimo 8 caracteres).'
 }
 
 # ── Localizar herramientas ────────────────────────────────────────────────────

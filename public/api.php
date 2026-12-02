@@ -476,7 +476,7 @@ try {
         if (!$exists->fetchColumn()) fail('No se encontró el locker.', 404);
         $limit = max(1, min(20, (int) ($_GET['limit'] ?? 10)));
         $offset = max(0, (int) ($_GET['offset'] ?? 0));
-        $q = $db->prepare("SELECT id, action_name, locker_id, actor_name, detail, from_status, to_status, DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s') AS at
+        $q = $db->prepare("SELECT id, action_name, locker_id, actor_name, detail, snapshot_before, snapshot_after, DATE_FORMAT(created_at,'%Y-%m-%dT%H:%i:%s') AS at
             FROM movements
             WHERE locker_id = ? OR locker_id = CONCAT(?, ' → ', ?) OR locker_id LIKE CONCAT(?, ' → %') OR locker_id LIKE CONCAT('% → ', ?)
             ORDER BY created_at DESC, id DESC
@@ -491,14 +491,16 @@ try {
         $q->execute();
         $rows = [];
         while ($r = $q->fetch()) {
+            $before = json_decode((string) ($r['snapshot_before'] ?? ''), true);
+            $after = json_decode((string) ($r['snapshot_after'] ?? ''), true);
             $rows[] = [
                 'id' => (int) $r['id'],
                 'type' => $r['action_name'],
                 'locker' => $r['locker_id'],
                 'by' => $r['actor_name'],
                 'description' => $r['detail'] ?? '',
-                'from' => $r['from_status'] ?? '',
-                'to' => $r['to_status'] ?? '',
+                'from' => is_array($before) ? (string) ($before['status'] ?? '') : '',
+                'to' => is_array($after) ? (string) ($after['status'] ?? '') : '',
                 'at' => $r['at'] ?? '',
             ];
         }
@@ -602,7 +604,8 @@ try {
         $newPassword = field($body, 'new_password', 512, true);
         $confirmPassword = field($body, 'confirm_password', 512, true);
         if ($newPassword !== $confirmPassword) fail('Las contraseñas nuevas no coinciden.', 400);
-        if (mb_strlen($newPassword, 'UTF-8') < 8) fail('La contraseña nueva debe tener al menos 8 caracteres.', 400);
+        $len = mb_strlen($newPassword, 'UTF-8');
+        if ($len < 12 || $len > 128) fail('La contraseña nueva debe tener de 12 a 128 caracteres.', 400);
         // Verify current password against hash in DB
         $q = $db->prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1');
         $q->execute([(int) $user['id']]);

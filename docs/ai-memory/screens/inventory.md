@@ -47,3 +47,7 @@ Gestión de lockers (`#lockers`): pestañas Inventario y Colaboradores, búsqued
 - `public/assets/certificate.html`: el código `9-05` se sustituye por `LOCKER: <id exacto de la asignación>` (de `certData.locker_id`, con fallback `bloque-número`); el título va debajo del logo, centrado, en negrita y subrayado; se mantiene el logo oficial `grand-sirenis-original.brand.png`.
 - Tipografía uniforme de 12 pt en reglamento, segunda página, etiquetas/datos de la tabla, identificación del locker y firmas; título 14 pt. Márgenes e interlineado ajustados sin bajar de 12 pt. Reglamento y cláusulas originales intactos; día/año y firma siguen manuales; no se imprimen admin/usuario/rol/correo.
 - Verificado con Playwright: sin `9-05`, locker correcto, título debajo y centrado, 12 pt en todos los bloques, 2 páginas PDF, sin desbordamiento, campos autocompletados, 0 errores JS y botón de impresión invoca `window.print()`.
+
+## Pestañas detalle/historial - corrección (2026-12-01)
+- Causa: la clase `hidden` no existía en CSS; ambos paneles se mostraban a la vez y pulsar «Historial» no cambiaba nada. Se añadió `.detail-panel.hidden { display: none; }` en `app.css`. El timeline ahora solo aparece en su pestaña.
+- `loadLockerTimeline` usaba el selector inexistente `.locker-tl-list` en el catch; corregido a `.locker-timeline-list`.

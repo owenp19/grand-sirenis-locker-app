@@ -620,7 +620,7 @@ async function loadLockerTimeline(id,append=false){
     if(id!==host.dataset.locker) return;
     const items=Array.isArray(d.movements)?d.movements:[];
     const list=host.querySelector('.locker-timeline-list');
-    const html=items.map(m=>`<article class="locker-tl-item"><span class="locker-tl-icon" aria-hidden="true">${icon(movementIcon(m.type))}</span><div class="locker-tl-body"><div class="locker-tl-top"><strong>${esc(m.type||'Movimiento')}</strong><time datetime="${esc(m.at||'')}">${fmt(m.at)} · ${esc(fmtClock(m.at)||'')}</time></div><p class="locker-tl-desc">${esc(m.description||'—')}</p><div class="locker-tl-meta"><span>Locker: <b>${esc(m.locker||id)}</b></span>${m.from||m.to?`<span>Estado: ${esc(m.from||'—')} → ${esc(m.to||'—')}</span>`:''}${m.by?`<span>Responsable: ${esc(m.by)}</span>`:''}</div></div></article>`).join('');
+    const html=items.map(m=>`<article class="locker-tl-item"><span class="locker-tl-icon" aria-hidden="true">${icon(movementIcon(m.type))}</span><div class="locker-tl-body"><div class="locker-tl-top"><strong>${esc(m.type||'Movimiento')}</strong><time datetime="${esc(m.at||'')}">${fmtDate(m.at)} · ${esc(fmtClock(m.at)||'')}</time></div><p class="locker-tl-desc">${esc(m.description||'—')}</p><div class="locker-tl-meta"><span>Locker: <b>${esc(m.locker||id)}</b></span>${m.from||m.to?`<span>Estado: ${esc(m.from||'—')} → ${esc(m.to||'—')}</span>`:''}${m.by?`<span>Responsable: ${esc(m.by)}</span>`:''}</div></div></article>`).join('');
     if(append&&list) list.insertAdjacentHTML('beforeend',html);
     else if(list) list.innerHTML=html||`<div class="empty"><span class="empty-icon">${icon('history')}</span>No hay movimientos registrados para este locker.</div>`;
     host.dataset.offset=String(offset+items.length);
@@ -628,7 +628,7 @@ async function loadLockerTimeline(id,append=false){
     const wrap=host.querySelector('.locker-tl-more');
     if(wrap) wrap.innerHTML=d.hasMore?button('lockerTimelineMore','Cargar más','btn btn-sm',id,'chevron-down'):'';
   }catch(e){
-    if(!append&&host.querySelector('.locker-tl-list')) host.querySelector('.locker-tl-list').innerHTML=`<div class="empty"><span class="empty-icon">${icon('triangle-alert')}</span>${esc(e.message||'No se pudo cargar el historial.')}</div>`;
+    if(!append&&host.querySelector('.locker-timeline-list')) host.querySelector('.locker-timeline-list').innerHTML=`<div class="empty"><span class="empty-icon">${icon('triangle-alert')}</span>${esc(e.message||'No se pudo cargar el historial.')}</div>`;
     else notify(e.message||'No se pudo cargar el historial.',true);
   }
 }

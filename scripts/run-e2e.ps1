@@ -17,7 +17,8 @@ param(
     [int]$Port = 8001,
     [string]$Browser = 'chromium',
     [string]$TestDb = 'hotel_lockers_test',
-    [switch]$SkipReset
+    [switch]$SkipReset,
+    [switch]$ConfirmReset
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,7 +48,7 @@ if (Test-TcpPort '127.0.0.1' $Port 500) {
 
 if ($TestDb -notmatch '_(test|e2e)$') { throw "Destino bloqueado: '$TestDb' debe terminar en _test o _e2e." }
 if (-not $SkipReset) {
-    & (Join-Path $PSScriptRoot 'setup-test-db.ps1') -TestDb $TestDb
+    & (Join-Path $PSScriptRoot 'setup-test-db.ps1') -TestDb $TestDb -ConfirmReset:$ConfirmReset
     if ($LASTEXITCODE -ne 0) { throw 'Fallo la preparacion de la base de pruebas.' }
 }
 

@@ -14,7 +14,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$TestDb,
-    [string]$RootUser = 'root'
+    [string]$RootUser = 'root',
+    [switch]$ConfirmReset
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,6 +46,9 @@ $dotenv = Read-DotEnv (Join-Path $root '.env')
 $appUser = if ($dotenv.ContainsKey('DB_USER') -and $dotenv['DB_USER']) { $dotenv['DB_USER'] } else { '' }
 if (-not $appUser -or $appUser -notmatch '^[A-Za-z0-9_.-]+$') { throw 'DB_USER inválido/ausente en .env.' }
 
+$dbNameLocal = if ($dotenv.ContainsKey('DB_NAME') -and $dotenv['DB_NAME']) { $dotenv['DB_NAME'] } else { '' }
+if ($dbNameLocal -and $TestDb -ieq $dbNameLocal) { throw "Bloqueado: '$TestDb' coincide con DB_NAME local ('$dbNameLocal'). No se usa la base real para pruebas." }
+
 $rootPassword = $env:MYSQL_ROOT_PWD
 if (-not $rootPassword -and $dotenv.ContainsKey('MYSQL_ROOT_PWD')) { $rootPassword = $dotenv['MYSQL_ROOT_PWD'] }
 $previousPassword = $env:MYSQL_PWD
@@ -65,6 +69,10 @@ try {
     if ($rootPassword) { $env:MYSQL_PWD = $rootPassword } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
 
     Write-Host "Recreando base de pruebas '$TestDb' (solo sintética)..." -ForegroundColor Cyan
+    $exists = (& $mysql -u $RootUser -N -e "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$TestDb'" 2>&1).Trim()
+    $createdByUs = $false
+    if ($exists -eq 0) { $createdByUs = $true }
+    elseif (-not $ConfirmReset) { throw "Base '$TestDb' ya existe. Reautorice con -ConfirmReset (solo bases *_test/_e2e)." }
     & $mysql -u $RootUser -e "DROP DATABASE IF EXISTS ``$TestDb``; CREATE DATABASE ``$TestDb`` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" 2>&1
     if ($LASTEXITCODE -ne 0) { throw "No se pudo recrear '$TestDb'." }
 
@@ -84,13 +92,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Fallo al cargar datos sintéticos.' }
 
     Write-Host "Otorgando privilegios mínimos a '$appUser'..." -ForegroundColor Cyan
-    & $mysql -u $RootUser -e "GRANT SELECT, INSERT, UPDATE, DELETE ON ``$TestDb``.* TO '$appUser'@'%'; FLUSH PRIVILEGES;" 2>&1
+    & $mysql -u $RootUser -e "GRANT SELECT, INSERT, UPDATE ON ``$TestDb``.* TO '$appUser'@'%'; FLUSH PRIVILEGES;" 2>&1
     if ($LASTEXITCODE -ne 0) { throw 'No se pudieron otorgar privilegios.' }
+    $grants = ((& $mysql -u $RootUser -N -e "SHOW GRANTS FOR '$appUser'@'%'" 2>&1) -join ' | ')
+    Write-Host "Grants '$appUser'@'%': $grants" -ForegroundColor Gray
 
     $counts = & $mysql -u $RootUser -N -e "SELECT (SELECT COUNT(*) FROM ``$TestDb``.lockers), (SELECT COUNT(*) FROM ``$TestDb``.users), (SELECT COUNT(*) FROM ``$TestDb``.movements);" 2>&1
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo verificar la base de pruebas.' }
     Write-Host "Base de pruebas lista (sintética). Lockers/Usuarios/Movimientos: $counts" -ForegroundColor Green
 } finally {
+    if ($createdByUs) { & $mysql -u $RootUser -e "DROP DATABASE IF EXISTS ``$TestDb``" | Out-Null }
     if ($null -ne $previousPassword) { $env:MYSQL_PWD = $previousPassword } else { Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue }
     if (Test-Path $seed) { Remove-Item $seed -Force }
 }

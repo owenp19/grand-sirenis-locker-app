@@ -30,7 +30,6 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$User,
     [string]$SourceDbName = '',
-    [string]$Password = '',
     [switch]$PromptPassword,
     [switch]$AllowRealRestore,
     [string]$ConfirmTargetDbName = '',
@@ -103,14 +102,12 @@ if(-not (Is-TestDb $DbName)){
 }
 
 # Clave de cifrado (nunca en línea de comandos): solo env o prompt seguro
-if (-not $Password) {
-    $Password = if ($env:BACKUP_ENC_PWD) { $env:BACKUP_ENC_PWD } elseif ($dotenv.ContainsKey('BACKUP_ENC_PWD') -and $dotenv['BACKUP_ENC_PWD']) { $dotenv['BACKUP_ENC_PWD'] } else { '' }
-}
+$Password = if ($env:BACKUP_ENC_PWD) { $env:BACKUP_ENC_PWD } elseif ($dotenv.ContainsKey('BACKUP_ENC_PWD') -and $dotenv['BACKUP_ENC_PWD']) { $dotenv['BACKUP_ENC_PWD'] } else { '' }
 if (-not $Password -and $PromptPassword) {
     $secure = Read-Host "Contraseña de cifrado del respaldo" -AsSecureString
     $ptr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try { $Password = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto($ptr) }
-    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $secure = $null }
 }
 if (-not $Password -or $Password.Length -lt 8) {
     throw 'Falta contraseña de cifrado del respaldo (env BACKUP_ENC_PWD o -PromptPassword).'
